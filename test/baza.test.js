@@ -63,3 +63,12 @@ test('neuspela migracija ne ostavlja pola tabela', async () => {
   assert.equal(rows[0].t, null);
   await rm(folder, { recursive: true });
 });
+
+// 10.12.2026 – sslmode se izbacuje iz adrese, ostali parametri ostaju
+import { bezSslModa } from '../src/baza.js';
+test('bezSslModa izbacuje samo sslmode', () => {
+  const izlaz = bezSslModa('postgresql://k:l@host.example/neondb?sslmode=require&channel_binding=require');
+  assert.ok(!izlaz.includes('sslmode'));
+  assert.ok(izlaz.includes('channel_binding=require'));
+  assert.equal(bezSslModa('nije adresa'), 'nije adresa');
+});

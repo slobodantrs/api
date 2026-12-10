@@ -57,6 +57,8 @@ npm install -D supertest @electric-sql/pglite
 - funkcija `napraviBazu(databaseUrl)` – `pg.Pool` sa SSL-om (Neon to traži), vraća objekat sa tri funkcije: `query(tekst, parametri)`, `uTransakciji(posao)` (sve naredbe preko iste veze: `BEGIN` … `COMMIT` / `ROLLBACK`), `zatvori()`.
 - Ostatak koda zna samo za ove tri funkcije, pa testovi mogu da daju PGlite umesto prave baze.
 
+- *(10.12.2026, posle prvog deploy-a)* Dodata funkcija `bezSslModa(databaseUrl)`: izbacuje `sslmode` iz adrese, jer SSL podešava kod. Razlog: Neon daje `sslmode=require`, a biblioteka `pg` za to ispisuje upozorenje. U `package.json` je `engines.node` postavljen na `24.x`, jer bi Render sa `>=20` uzeo najnoviji Node (26), a testovi su rađeni na 24.
+
 ## 8. `src/migracije.js` i `migrations/001_pocetne_tabele.sql` – izmene baze
 **Zašto pre tabela u kodu:** baza se menja samo kroz numerisane SQL fajlove, a ne ručno.
 - `migracije.js`: funkcija `primeniMigracije(baza)` – napravi tabelu `schema_migrations`, pročita fajlove `NNN_opis.sql` redom, nove izvrši u transakciji i upiše ih kao primenjene. Pomoćna funkcija `izvrsiSkript()` deli fajl na naredbe.

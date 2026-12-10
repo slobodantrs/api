@@ -2,10 +2,22 @@
 // pa automatski testovi mogu da umesto prave baze daju PGlite (Postgres u memoriji).
 import pg from 'pg';
 
+// 10.12.2026 – sslmode iz adrese (Neon daje sslmode=require) izbacujemo, jer SSL podešavamo ispod
+// (rejectUnauthorized: true = puna provera sertifikata). Tako nema upozorenja biblioteke pg na Render-u.
+export function bezSslModa(databaseUrl) {
+  try {
+    const u = new URL(databaseUrl);
+    u.searchParams.delete('sslmode');
+    return u.toString();
+  } catch {
+    return databaseUrl;
+  }
+}
+
 export function napraviBazu(databaseUrl) {
   if (!databaseUrl) return null;
   const pool = new pg.Pool({
-    connectionString: databaseUrl,
+    connectionString: bezSslModa(databaseUrl),
     // Neon traži šifrovanu vezu; lokalni Postgres obično ne
     ssl: /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: true },
     max: 5,
