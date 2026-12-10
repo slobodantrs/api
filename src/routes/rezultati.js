@@ -1,0 +1,103 @@
+// 10.12.2026 – faza 3: čuvanje rezultata testa za prijavljenog korisnika.
+// POST /v1/rezultati – sajt (public/js/testOblast.js) šalje rezultat kada učenik završi test.
+// Test se sam upisuje u katalog (tabela testovi) po oznaci i verziji; procenat i ocenu računa servis.
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { traziPrijavu } from '../zastita.js';
+
+const lose = (res, greska, poruka) => res.status(400).json({ greska, poruka });
+
+const OZNAKA = /^[a-z0-9_]{3,80}$/;
+const SAJTOVI = new Set(['svetprogramiranja.com', 'simulacije.svetprogramiranja.com', 'tehnikavozila.com']);
+export const PODRAZUMEVANA_SKALA = [50, 65, 80, 90];   // isto kao data-skala u testOblast.js
+
+// skala: najmanji procenat za ocene 2, 3, 4 i 5 (rastući brojevi 1–100)
+export function procitajSkalu(vrednost) {
+  const s = Array.isArray(vrednost) ? vrednost.map(Number) : PODRAZUMEVANA_SKALA;
+  const ispravna = s.length === 4 && s.every((x, i) => Number.isInteger(x) && x > 0 && x <= 100 && (i === 0 || x > s[i - 1]));
+  return ispravna ? s : PODRAZUMEVANA_SKALA;
+}
+
+// ocena kao na sajtu: procenat zaokružen na ceo broj, pa poređenje sa skalom
+export function izracunajOcenu(procenat, skala) {
+  const p = Math.round(procenat);
+  let ocena = 1;
+  skala.forEach((granica, k) => { if (p >= granica) ocena = k + 2; });
+  return ocena;
+}
+
+const broj = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : NaN);
+
+export function rezultati({ baza }) {
+  const r = Router();
+
+  // najviše 30 sačuvanih rezultata u 10 minuta po korisniku (ključ je nalog, ne adresa – ceo razred deli adresu škole)
+  const ogranicenje = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `korisnik:${req.korisnik.id}`,
+    message: { greska: 'previse_rezultata', poruka: 'Previše sačuvanih rezultata. Pokušaj kasnije.' }
+  });
+
+  r.post('/', traziPrijavu, ogranicenje, async (req, res, dalje) => {
+    try {
+      const b = req.body || {};
+      if (typeof b.test !== 'string' || !OZNAKA.test(b.test)) return lose(res, 'los_test', 'Neispravna oznaka testa.');
+      const verzija = Number.isInteger(b.verzija) && b.verzija >= 1 && b.verzija <= 1000 ? b.verzija : 1;
+      const jezik = b.jezik === 'en' ? 'en' : 'sr';
+      const sajt = SAJTOVI.has(b.sajt) ? b.sajt : 'svetprogramiranja.com';
+      const naslov = typeof b.naslov === 'string' && b.naslov.trim() ? b.naslov.trim().slice(0, 200) : b.test;
+      const odgovori = Array.isArray(b.odgovori) ? b.odgovori : [];
+      if (!odgovori.length || odgovori.length > 200) return lose(res, 'losi_odgovori', 'Nema odgovora ili ih je previše.');
+
+      // svaki odgovor: redni broj pitanja (bez ponavljanja), tema, tačno/netačno, poeni
+      const vidjeno = new Set();
+      const redovi = [];
+      for (const o of odgovori) {
+        const pitanje = o && Number.isInteger(o.pitanje) ? o.pitanje : 0;
+        const poeniO = broj(o?.poeni);
+        if (pitanje < 1 || pitanje > 200 || vidjeno.has(pitanje) || typeof o.tacno !== 'boolean' || !(poeniO >= 0 && poeniO <= 100)) {
+          return lose(res, 'losi_odgovori', 'Neispravan odgovor u rezultatu.');
+        }
+        vidjeno.add(pitanje);
+        redovi.push({ pitanje, tema: typeof o.tema === 'string' ? o.tema.slice(0, 60) : null, tacno: o.tacno, poeni: poeniO });
+      }
+
+      const maxPoeni = broj(b.max_poeni);
+      if (!(maxPoeni > 0 && maxPoeni <= 10000)) return lose(res, 'losi_poeni', 'Neispravan broj poena.');
+      // osvojeni poeni se računaju iz odgovora (ne veruje se zbiru koji pošalje pregledač)
+      const poeni = redovi.reduce((s, o) => s + (o.tacno ? o.poeni : 0), 0);
+      if (poeni > maxPoeni) return lose(res, 'losi_poeni', 'Osvojeno je više poena od najvećeg broja.');
+      const procenat = Math.round((poeni / maxPoeni) * 10000) / 100;
+      const skala = procitajSkalu(b.skala);
+      const ocena = izracunajOcenu(procenat, skala);
+      const trajanje = Number.isInteger(b.trajanje_s) && b.trajanje_s >= 0 && b.trajanje_s <= 7 * 24 * 3600 ? b.trajanje_s : null;
+
+      const sacuvano = await baza.uTransakciji(async (q) => {
+        const { rows: [t] } = await q(
+          `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja
+           RETURNING id`,
+          [b.test, verzija, sajt, jezik, naslov, redovi.length]
+        );
+        const { rows: [p] } = await q(
+          `INSERT INTO pokusaji (korisnik_id, test_id, trajanje_s, poeni, max_poeni, procenat, ocena, skala)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, zavrseno`,
+          [req.korisnik.id, t.id, trajanje, poeni, maxPoeni, procenat, ocena, skala.join(',')]
+        );
+        for (const o of redovi) {
+          await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni) VALUES ($1, $2, $3, $4, $5)',
+            [p.id, o.pitanje, o.tema, o.tacno, o.poeni]);
+        }
+        return p;
+      });
+
+      res.status(201).json({ pokusaj: { id: sacuvano.id, zavrseno: sacuvano.zavrseno, poeni, max_poeni: maxPoeni, procenat, ocena } });
+    } catch (g) { dalje(g); }
+  });
+
+  return r;
+}

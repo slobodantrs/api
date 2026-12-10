@@ -1,6 +1,6 @@
 // 10.12.2026 – faza 2: admin rute (samo uloga admin).
 // GET /korisnici, POST /korisnici/:id/lozinka (nova lozinka za učenika koji je zaboravio), DELETE /korisnici/:id
-// Pregled „Ko je radio testove“ dolazi u fazi 3.
+// 10.12.2026 – faza 3: „Ko je radio testove“ – GET /testovi, /pokusaji, /pokusaji.csv, /pokusaji/:id, /statistika
 import { Router } from 'express';
 import { hesirajLozinku } from '../lozinke.js';
 import { proveriLozinkuPravila } from '../pravila.js';
@@ -14,9 +14,113 @@ function idIzPutanje(req) {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+// 10.12.2026 – filteri za pregled pokušaja: korisnik_id (tačno), nadimak (deo), test (oznaka), od/do (datum, po beogradskom vremenu)
+const DATUM = /^\d{4}-\d{2}-\d{2}$/;
+function filteriPokusaja(upit) {
+  const uslovi = [];
+  const vrednosti = [];
+  const dodaj = (uslov, v) => { vrednosti.push(v); uslovi.push(uslov.replace('?', `$${vrednosti.length}`)); };
+  const id = Number(upit.korisnik_id);
+  if (Number.isInteger(id) && id > 0) dodaj('p.korisnik_id = ?', id);
+  if (typeof upit.nadimak === 'string' && upit.nadimak.trim()) dodaj("lower(k.nadimak) LIKE '%' || lower(?) || '%'", upit.nadimak.trim().slice(0, 30));
+  if (typeof upit.test === 'string' && upit.test.trim()) dodaj('t.oznaka = ?', upit.test.trim().slice(0, 80));
+  if (DATUM.test(upit.od || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date >= ?::date", upit.od);
+  if (DATUM.test(upit.do || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date <= ?::date", upit.do);
+  return { gde: uslovi.length ? 'WHERE ' + uslovi.join(' AND ') : '', vrednosti };
+}
+
+const UPIT_POKUSAJA = `
+  SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
+         p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
+    FROM pokusaji p
+    JOIN testovi t ON t.id = p.test_id
+    LEFT JOIN korisnici k ON k.id = p.korisnik_id`;
+
+// CSV za Excel: ; kao razdvajač (srpska podešavanja), BOM da bi se č ć ž š đ videli ispravno
+function csvPolje(v) {
+  if (v === null || v === undefined) return '';
+  const s = v instanceof Date ? v.toISOString() : String(v);
+  return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
 export function admin({ baza }) {
   const r = Router();
   r.use(traziUlogu('admin'));
+
+  // katalog testova sa brojem pokušaja i prosekom (za izbor u filteru)
+  r.get('/testovi', async (req, res, dalje) => {
+    try {
+      const { rows } = await baza.query(
+        `SELECT t.id, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja,
+                count(p.id)::int AS broj_pokusaja,
+                round(avg(p.procenat), 1)::float AS prosek_procenat,
+                max(p.zavrseno) AS poslednji
+           FROM testovi t LEFT JOIN pokusaji p ON p.test_id = t.id
+          GROUP BY t.id ORDER BY max(p.zavrseno) DESC NULLS LAST, t.oznaka`
+      );
+      res.json({ testovi: rows });
+    } catch (g) { dalje(g); }
+  });
+
+  // „Ko je radio testove“: najnoviji prvi, ?strana= (po 200)
+  r.get('/pokusaji', async (req, res, dalje) => {
+    try {
+      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const strana = Math.max(1, Math.min(1000, Number(req.query.strana) || 1));
+      const { rows: [{ ukupno }] } = await baza.query(
+        `SELECT count(*)::int AS ukupno FROM pokusaji p JOIN testovi t ON t.id = p.test_id LEFT JOIN korisnici k ON k.id = p.korisnik_id ${gde}`,
+        vrednosti
+      );
+      const { rows } = await baza.query(
+        `${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 200 OFFSET ${(strana - 1) * 200}`,
+        vrednosti
+      );
+      res.json({ ukupno, strana, po_strani: 200, pokusaji: rows });
+    } catch (g) { dalje(g); }
+  });
+
+  r.get('/pokusaji.csv', async (req, res, dalje) => {
+    try {
+      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const { rows } = await baza.query(`${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 50000`, vrednosti);
+      const kolone = ['id', 'nadimak', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena'];
+      const tekst = '\uFEFF' + [kolone.join(';'), ...rows.map((red) => kolone.map((k) => csvPolje(red[k])).join(';'))].join('\r\n') + '\r\n';
+      res.set('Content-Type', 'text/csv; charset=utf-8');
+      res.set('Content-Disposition', 'attachment; filename="pokusaji.csv"');
+      res.send(tekst);
+    } catch (g) { dalje(g); }
+  });
+
+  // jedan pokušaj sa odgovorima na svako pitanje
+  r.get('/pokusaji/:id', async (req, res, dalje) => {
+    try {
+      const id = idIzPutanje(req);
+      if (!id) return lose(res, 400, 'los_id', 'Neispravan broj pokušaja.');
+      const { rows: [pokusaj] } = await baza.query(`${UPIT_POKUSAJA} WHERE p.id = $1`, [id]);
+      if (!pokusaj) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');
+      const { rows: odgovori } = await baza.query(
+        'SELECT pitanje, tema, tacno, poeni FROM odgovori WHERE pokusaj_id = $1 ORDER BY pitanje', [id]);
+      res.json({ pokusaj, odgovori });
+    } catch (g) { dalje(g); }
+  });
+
+  // statistika po pitanju za jedan test (?test=oznaka): koliko puta je pitanje tačno urađeno – „najteža pitanja“
+  r.get('/statistika', async (req, res, dalje) => {
+    try {
+      const test = typeof req.query.test === 'string' ? req.query.test.slice(0, 80) : '';
+      if (!test) return lose(res, 400, 'nema_testa', 'Izaberi test.');
+      const { rows } = await baza.query(
+        `SELECT o.pitanje, max(o.tema) AS tema, count(*)::int AS odgovora,
+                sum(CASE WHEN o.tacno THEN 1 ELSE 0 END)::int AS tacnih,
+                round(100.0 * sum(CASE WHEN o.tacno THEN 1 ELSE 0 END) / count(*), 1)::float AS procenat_tacnih
+           FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
+          WHERE t.oznaka = $1
+          GROUP BY o.pitanje ORDER BY o.pitanje`,
+        [test]
+      );
+      res.json({ test, pitanja: rows });
+    } catch (g) { dalje(g); }
+  });
 
   // spisak korisnika; ?trazi= deo nadimka
   r.get('/korisnici', async (req, res, dalje) => {

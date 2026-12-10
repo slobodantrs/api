@@ -4,6 +4,8 @@ import { Router } from 'express';
 // 10.12.2026 – faza 2: nalozi i admin
 import { nalog } from './nalog.js';
 import { admin } from './admin.js';
+// 10.12.2026 – faza 3: rezultati testova
+import { rezultati } from './rezultati.js';
 import { traziBazu, ucitajKorisnika, proveriPoreklo } from '../zastita.js';
 
 export function v1({ baza, podesavanja }) {
@@ -24,6 +26,7 @@ export function v1({ baza, podesavanja }) {
   // 10.12.2026 – rute za koje treba baza; korisnik se učitava iz kolačića sesije
   r.use('/nalog', traziBazu(baza), ucitajKorisnika(baza), nalog({ baza, podesavanja }));
   r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), admin({ baza, podesavanja }));
+  r.use('/rezultati', traziBazu(baza), ucitajKorisnika(baza), rezultati({ baza, podesavanja }));
 
   return r;
 }
