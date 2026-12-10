@@ -1,9 +1,16 @@
 // 10.12.2026 – verzija 1 API-ja. Za sada samo opis servisa; nalozi (faza 2) i rezultati testova (faza 3) dolaze ovde.
 // Kasnije promene koje bi pokvarile postojeće sajtove idu na /v2, a /v1 nastavlja da radi.
 import { Router } from 'express';
+// 10.12.2026 – faza 2: nalozi i admin
+import { nalog } from './nalog.js';
+import { admin } from './admin.js';
+import { traziBazu, ucitajKorisnika, proveriPoreklo } from '../zastita.js';
 
-export function v1({ podesavanja }) {
+export function v1({ baza, podesavanja }) {
   const r = Router();
+
+  // izmene samo sa dozvoljenih sajtova i samo kao JSON (zaštita od CSRF)
+  r.use(proveriPoreklo(podesavanja));
 
   r.get('/', (req, res) => {
     res.json({
@@ -13,6 +20,10 @@ export function v1({ podesavanja }) {
       sajtovi: ['svetprogramiranja.com', 'simulacije.svetprogramiranja.com', 'tehnikavozila.com']
     });
   });
+
+  // 10.12.2026 – rute za koje treba baza; korisnik se učitava iz kolačića sesije
+  r.use('/nalog', traziBazu(baza), ucitajKorisnika(baza), nalog({ baza, podesavanja }));
+  r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), admin({ baza, podesavanja }));
 
   return r;
 }

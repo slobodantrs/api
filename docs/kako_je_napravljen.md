@@ -111,3 +111,57 @@ Push i povezivanje sa GitHub-om, Neon-om i Render-om: `docs/postavljanje.md`.
 | 11 | `.gitignore`, `.env.example` | tajne ne idu na GitHub |
 | 12 | dokumentacija | uputstva |
 | 13 | git commit | prva verzija |
+
+---
+
+# Faza 2 – nalozi (10.12.2026)
+
+Redosled je isti kao u fazi 1: prvo baza, pa pomoćni moduli bez Express-a, pa zaštita, pa rute, pa testovi, pa dokumentacija.
+
+## 14. `migrations/002_sesije.sql` – tabela sesija
+**Zašto prvo:** sve rute za prijavu pišu u ovu tabelu. Nova migracija, jer se `001` nikad ne menja.
+- tabela `sesije` (`token_hes`, `korisnik_id`, `kreirana`, `istice`) i kolona `korisnici.prihvatio_pravila`.
+
+## 15. `src/lozinke.js` – heš lozinki
+**Zašto sada:** registracija i prijava ga koriste; ne zavisi ni od čega.
+- `hesirajLozinku(lozinka)`, `proveriLozinku(lozinka, zapis)`, `lazanaProvera(lozinka)`.
+- Ugrađeni `scrypt` iz Node.js umesto paketa `argon2`/`bcrypt`, jer oni traže prevođenje (native) i umeju da puknu na Render-u i Windows-u.
+
+## 16. `src/pravila.js` – pravila za nadimak i lozinku
+**Zašto sada:** isto pravilo koriste registracija, promena lozinke i admin.
+- `proveriNadimak(nadimak)`, `proveriLozinkuPravila(lozinka, nadimak)`.
+
+## 17. `src/sesije.js` – sesije i kolačić
+**Zašto sada:** posle lozinki – prijava prvo proveri lozinku, pa pravi sesiju.
+- `napraviSesiju`, `korisnikZaToken`, `obrisiSesiju`, `obrisiSesijeKorisnika`, `obrisiIsteklo`, `procitajKolacic`, `postaviKolacic`, `obrisiKolacic`.
+- Kolačić `sp_sesija`: `HttpOnly`, `Secure`, `SameSite=Lax`, bez `Domain` (važi samo za `api.…`), 30 dana.
+
+## 18. `src/zastita.js` – middleware za zaštitu
+**Zašto sada:** rute ga uključuju.
+- `traziBazu(baza)`, `ucitajKorisnika(baza)`, `traziPrijavu`, `traziUlogu(...uloge)`, `proveriPoreklo(podesavanja)` (CSRF: izmene samo sa dozvoljenih sajtova i samo JSON).
+
+## 19. `src/routes/nalog.js` i `src/routes/admin.js` – rute
+**Zašto sada:** koriste sve iz koraka 15–18.
+- `nalog({ baza, podesavanja })`: `POST /registracija`, `POST /prijava`, `POST /odjava`, `GET /ja`, `POST /lozinka`, `GET /moji-podaci`, `DELETE /`; ograničenja `ogranicenjePrijave` i `ogranicenjeRegistracije`.
+- `admin({ baza })`: `GET /korisnici`, `POST /korisnici/:id/lozinka`, `DELETE /korisnici/:id`.
+- U `src/routes/v1.js` uključene pod `/v1/nalog` i `/v1/admin`, sa `proveriPoreklo`, `traziBazu` i `ucitajKorisnika`.
+- U `src/config.js` dodata podešavanja `pokusajaPrijave` i `registracijaNaSat`.
+
+## 20. `test/nalog.test.js`
+**Zašto sada:** proverava rute pre commit-a. 17 testova: registracija, prijava, odjava, promena lozinke, moji podaci, brisanje naloga, prava (bez prijave / učenik / admin), CSRF, pogađanje lozinke, istekla sesija, rad bez baze.
+
+## 21. Dokumentacija
+- `docs/politika_privatnosti_nacrt.md` – nacrt politike privatnosti (SR i EN) prema onome što servis zaista čuva.
+- `docs/postavljanje.md` – korak 5: tvoj admin nalog.
+- `README.md` – nove adrese.
+
+| # | Fajl | Zašto tada |
+|---|---|---|
+| 14 | `migrations/002_sesije.sql` | tabela u koju rute pišu |
+| 15 | `src/lozinke.js` | heš, bez zavisnosti |
+| 16 | `src/pravila.js` | zajednička provera unosa |
+| 17 | `src/sesije.js` | posle provere lozinke pravi sesiju |
+| 18 | `src/zastita.js` | ko je prijavljen i sme li |
+| 19 | `src/routes/nalog.js`, `admin.js`, izmena `v1.js` | adrese koje koriste sve gore |
+| 20 | `test/nalog.test.js` | provera pre commit-a |
+| 21 | dokumentacija | politika privatnosti, uputstva |

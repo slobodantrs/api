@@ -66,6 +66,20 @@ git push -u origin main
 
 **Provera (ja):** `https://api.svetprogramiranja.com/health` i `https://api.tehnikavozila.com/health`.
 
+## Korak 5 – Tvoj admin nalog (posle faze 2, ≈ 5 min)
+Lozinku za admin nalog biraš i unosiš samo ti.
+1. Kada Render postavi verziju sa fazom 2, napravi nalog kao običan korisnik. Dok strane za prijavu na sajtu ne postoje (korak 2.5), uradi to iz pregledača: otvori `https://svetprogramiranja.com`, pritisni F12 → **Console** i upiši (nadimak i lozinku zameni svojim):
+   ```
+   fetch('https://api.svetprogramiranja.com/v1/nalog/registracija', {method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body: JSON.stringify({nadimak:'TVOJ_NADIMAK', lozinka:'TVOJA_LOZINKA', prihvatam:true})}).then(r=>r.json()).then(console.log)
+   ```
+   Treba da vrati `korisnik` sa `"uloga": "ucenik"`. Lozinka ostaje samo u tvom pregledaču; konzolu posle zatvori.
+2. Neon → projekat → **SQL Editor** → upiši i pokreni (nadimak zameni svojim):
+   ```
+   UPDATE korisnici SET uloga = 'admin' WHERE lower(nadimak) = lower('TVOJ_NADIMAK');
+   ```
+   Treba da piše `UPDATE 1`.
+3. Javi mi nadimak (ne lozinku), pa proverim da admin rute rade.
+
 ## Posle toga
 - Faza 2 (nalozi) i faza 3 (testovi i admin pregled) – radim ja; ti posle svakog mog commit-a uradiš `git push` u `C:\websites\api`, a Render sam postavi novu verziju.
 - Pre časa sa testovima: 2–3 minuta ranije otvori `https://api.svetprogramiranja.com/health` da se servis probudi (besplatan plan).
