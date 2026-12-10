@@ -8,7 +8,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 
 ## Stanje (10.12.2026)
 - **Faza 1 – osnova:** gotova i postavljena (Render + Neon, `api.svetprogramiranja.com`, `api.tehnikavozila.com`).
-- **Faza 2 – nalozi** (nadimak + lozinka, bez e-adrese): servis gotov (10.12.2026), 39 automatskih testova; nacrt politike privatnosti u `docs/politika_privatnosti_nacrt.md`. Strane za prijavu na sajtovima: sledeće.
+- **Faza 2 – nalozi** (nadimak + lozinka, bez e-adrese): servis gotov (10.12.2026), 39 automatskih testova; nacrt politike privatnosti u `docs/politika_privatnosti_nacrt.md`. Strane na svetprogramiranja.com: `/prijava`, `/moj_nalog`, `/login`, `/my_account` (10.12.2026).
 - Faza 3 – beleženje testova i admin pregled „Ko je radio testove“.
 
 ## Adrese
@@ -41,6 +41,8 @@ npm run dev
 Zatim u pregledaču: http://localhost:3000/health
 
 Sa bazom: u `.env` upiši `DATABASE_URL` (Neon), pa `npm run migrate`.
+
+Bez Neon-a (10.12.2026): `npm run dev:memorija` pokreće servis sa bazom u memoriji (PGlite) na portu 3000 – za probu strana za prijavu sa lokalnim sajtom (`http://localhost:4321` ili `http://127.0.0.1:4321`). Podaci nestaju kad se servis ugasi.
 
 ## Struktura
 | Fajl | Uloga |
