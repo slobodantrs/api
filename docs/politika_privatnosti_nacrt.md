@@ -42,8 +42,8 @@ Posle prijave čuvamo jedan kolačić, `sp_sesija`, koji pamti da si prijavljen/
 - firme koje za nas tehnički čuvaju i prenose podatke: Render (server, **[UPISATI/PROVERITI: region, npr. Frankfurt, EU]**), Neon (baza, Frankfurt, EU) i Cloudflare (DNS i prenos sajta). One podatke ne koriste za svoje potrebe.
 
 **Koliko dugo**
-Dok postoji tvoj nalog. Kada obrišeš nalog, odmah se brišu i svi tvoji rezultati. Rezervne kopije baze čuvaju se najviše **[UPISATI, predlog: 30 dana]**, pa iz njih nestaju i obrisani podaci.
-**[PREDLOG, odlučiti]:** nalog koji se nije prijavio 2 godine automatski se briše.
+Dok postoji tvoj nalog. Kada obrišeš nalog, odmah se brišu i svi tvoji rezultati. Rezervne kopije baze čuvaju se najviše 30 dana, pa iz njih nestaju i obrisani podaci.
+nalog koji se nije prijavio 2 godine automatski se briše.
 
 **Tvoja prava**
 - da vidiš sve podatke o sebi („Moj nalog“ → „Moji podaci“);

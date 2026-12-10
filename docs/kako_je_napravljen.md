@@ -165,3 +165,42 @@ Redosled je isti kao u fazi 1: prvo baza, pa pomoćni moduli bez Express-a, pa z
 | 19 | `src/routes/nalog.js`, `admin.js`, izmena `v1.js` | adrese koje koriste sve gore |
 | 20 | `test/nalog.test.js` | provera pre commit-a |
 | 21 | dokumentacija | politika privatnosti, uputstva |
+
+---
+
+# Faza 3 – rezultati testova i admin pregled (10.12.2026)
+
+## 22. `migrations/003_pregled_pokusaja.sql`
+**Zašto prvo:** admin pregled sortira po vremenu, a uz pokušaj se čuva skala ocena.
+- indeks `pokusaji_zavrseno_idx`, kolona `pokusaji.skala`.
+
+## 23. `src/routes/rezultati.js` – čuvanje rezultata
+**Zašto sada:** bez sačuvanih rezultata admin nema šta da prikaže.
+- `procitajSkalu(vrednost)`, `izracunajOcenu(procenat, skala)`, `rezultati({ baza })` sa `POST /` (pod `/v1/rezultati`).
+- Test se sam upisuje u katalog (`testovi`) po oznaci i verziji; poene, procenat i ocenu računa servis iz odgovora.
+- Ograničenje: 30 rezultata u 10 minuta po nalogu.
+
+## 24. `src/routes/admin.js` – dopuna
+- `filteriPokusaja(upit)`, `csvPolje(v)`; rute `GET /testovi`, `GET /pokusaji`, `GET /pokusaji.csv`, `GET /pokusaji/:id`, `GET /statistika`.
+- `/pokusaji.csv` mora biti pre `/pokusaji/:id`, inače bi „pokusaji.csv“ bio shvaćen kao id.
+
+## 25. `src/ciscenje.js` i izmena `src/server.js`
+- `ocistiStareNaloge(baza)`: briše naloge bez prijave 2 godine (osim admina) i istekle sesije; server je pokreće pri startu i jednom dnevno.
+
+## 26. `scripts/backup.js`, `scripts/dev-memorija.js`
+- `npm run backup` – kopija baze u `backup/` (nikad na GitHub); `-- --obrisi-stare` briše kopije starije od 30 dana.
+- `npm run dev:memorija` – servis sa bazom u memoriji i probnim nalogom `Admin_Proba` za probu sajta.
+
+## 27. `test/rezultati.test.js`
+9 testova: ocena po skali, čuvanje samo uz prijavu, provera podataka, filteri, detalji, CSV, statistika, brisanje naloga, čišćenje.
+
+Na sajtu (projekat svetprogramiranja): `public/js/testOblast.js` (V2 – šalje rezultat), strana `/admin_testovi` sa `public/js/adminTestovi.js`.
+
+| # | Fajl | Zašto tada |
+|---|---|---|
+| 22 | `migrations/003_...sql` | indeks i kolona za pregled |
+| 23 | `src/routes/rezultati.js` | rezultati ulaze u bazu |
+| 24 | `src/routes/admin.js` | admin ih čita, filtrira, izvozi |
+| 25 | `src/ciscenje.js` | obećanje iz politike privatnosti |
+| 26 | `scripts/backup.js`, `dev-memorija.js` | kopija baze, lokalna proba |
+| 27 | `test/rezultati.test.js` | provera pre commit-a |

@@ -150,3 +150,15 @@ test('brisanje naloga briše i njegove rezultate iz admin pregleda', async () =>
   const r = await request(app).get('/v1/admin/pokusaji?test=python_basics_test').set('Cookie', cAdmin);
   assert.equal(r.body.ukupno, 0);
 });
+
+// 10.12.2026 – nalog bez prijave 2 godine se briše (politika privatnosti); admin i aktivni nalozi ostaju
+import { ocistiStareNaloge } from '../src/ciscenje.js';
+test('čišćenje briše naloge bez prijave 2 godine, ali ne admina', async () => {
+  await baza.query("UPDATE korisnici SET poslednja_prijava = now() - interval '25 months' WHERE nadimak IN ('Ucenik_A', 'Glavni_Admin')");
+  const { nalozi } = await ocistiStareNaloge(baza);
+  assert.equal(nalozi, 1);
+  const { rows } = await baza.query('SELECT nadimak FROM korisnici ORDER BY nadimak');
+  assert.deepEqual(rows.map((r) => r.nadimak), ['Glavni_Admin']);
+  const { rows: p } = await baza.query('SELECT count(*)::int AS n FROM pokusaji');
+  assert.equal(p[0].n, 0);
+});

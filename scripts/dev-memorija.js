@@ -5,9 +5,13 @@ import { ucitajPodesavanja } from '../src/config.js';
 import { napraviAplikaciju } from '../src/app.js';
 import { primeniMigracije } from '../src/migracije.js';
 import { napraviTestBazu } from '../test/pomocno.js';
+import { hesirajLozinku } from '../src/lozinke.js';
 
 const podesavanja = ucitajPodesavanja({ ...process.env, NODE_ENV: 'development' });
 const baza = await napraviTestBazu();
 await primeniMigracije(baza, { log: console });
+// 10.12.2026 – probni admin nalog (samo u ovoj bazi u memoriji): Admin_Proba / lozinka iz DEV_ADMIN_LOZINKA ili 'proba-admin-1'
+await baza.query("INSERT INTO korisnici (nadimak, lozinka_hes, uloga, prihvatio_pravila) VALUES ('Admin_Proba', $1, 'admin', now())",
+  [await hesirajLozinku(process.env.DEV_ADMIN_LOZINKA || 'proba-admin-1')]);
 const app = napraviAplikaciju({ podesavanja, baza, log: console });
 app.listen(podesavanja.port, () => console.log(`Servis (baza u memoriji) radi na http://localhost:${podesavanja.port}`));

@@ -3,6 +3,7 @@ import { ucitajPodesavanja } from './config.js';
 import { napraviBazu } from './baza.js';
 import { napraviAplikaciju } from './app.js';
 import { primeniMigracije } from './migracije.js';
+import { ocistiStareNaloge } from './ciscenje.js';
 
 const podesavanja = ucitajPodesavanja();
 const baza = napraviBazu(podesavanja.databaseUrl);
@@ -23,6 +24,20 @@ const app = napraviAplikaciju({ podesavanja, baza });
 const server = app.listen(podesavanja.port, () => {
   console.info(`Servis radi na portu ${podesavanja.port} (verzija ${podesavanja.verzija}).`);
 });
+
+// 10.12.2026 – brisanje naloga bez prijave 2 godine i isteklih sesija: pri startu i jednom dnevno
+async function ciscenje() {
+  try {
+    const { nalozi, sesije } = await ocistiStareNaloge(baza);
+    if (nalozi || sesije) console.info(`Čišćenje: obrisano naloga ${nalozi}, sesija ${sesije}.`);
+  } catch (e) {
+    console.error('Čišćenje nije uspelo:', e.message);
+  }
+}
+if (baza) {
+  ciscenje();
+  setInterval(ciscenje, 24 * 3600 * 1000).unref();
+}
 
 // Render pri novoj verziji šalje SIGTERM: završi započete zahteve i zatvori bazu
 function ugasi() {
