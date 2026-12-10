@@ -4,6 +4,7 @@ Web servis (API) za tri sajta: **svetprogramiranja.com**, **simulacije.svetprogr
 
 Strategija i odluke: `C:\websites\svetprogramiranja\docs\strategija_web_servis_api.md`.
 Postavljanje na Render, Neon i DNS (koraci za vlasnika): [docs/postavljanje.md](docs/postavljanje.md).
+Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napravljen.md](docs/kako_je_napravljen.md).
 
 ## Stanje (10.12.2026)
 - **Faza 1 – osnova:** gotova lokalno. `/health`, `/health/db`, `/v1`, CORS samo za tri sajta, ograničenje zahteva, dnevnik bez ličnih podataka, migracije baze, početne tabele, 21 automatski test.
