@@ -1,0 +1,9 @@
+node_modules/
+# tajne – nikad na GitHub
+.env
+.env.*
+!.env.example
+# izvozi baze (backup) sadrže podatke učenika – nikad na GitHub
+backup/
+*.dump
+*.sql.gz

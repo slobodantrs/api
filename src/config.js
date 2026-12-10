@@ -1,0 +1,32 @@
+// 10.12.2026 – podešavanja servisa; sve dolazi iz promenljivih okruženja (Render „Environment“, lokalno fajl .env).
+// Tajne (DATABASE_URL, SESSION_SECRET) nikad ne idu u kod ni na GitHub.
+
+const PODRAZUMEVANI_DOMENI = [
+  'https://svetprogramiranja.com',
+  'https://www.svetprogramiranja.com',
+  'https://simulacije.svetprogramiranja.com',
+  'https://tehnikavozila.com',
+  'https://www.tehnikavozila.com'
+];
+
+// lokalni razvoj sajtova (astro dev, python http.server …)
+const LOKALNI_DOMENI = ['http://localhost:4321', 'http://127.0.0.1:4321'];
+
+function spisak(vrednost) {
+  return (vrednost || '').split(',').map(s => s.trim()).filter(Boolean);
+}
+
+export function ucitajPodesavanja(env = process.env) {
+  const razvoj = env.NODE_ENV !== 'production';
+  const dodatni = spisak(env.ALLOWED_ORIGINS);
+  return {
+    port: Number(env.PORT) || 3000,
+    razvoj,
+    // ALLOWED_ORIGINS (zarezom razdvojeno) zamenjuje podrazumevani spisak, ako je zadat
+    dozvoljeniDomeni: dodatni.length ? dodatni : [...PODRAZUMEVANI_DOMENI, ...(razvoj ? LOKALNI_DOMENI : [])],
+    databaseUrl: env.DATABASE_URL || '',
+    // koliko zahteva u minuti sme jedna adresa (zaštita od zatrpavanja)
+    zahtevaUMinuti: Number(env.RATE_LIMIT_PER_MINUTE) || 100,
+    verzija: env.RENDER_GIT_COMMIT ? env.RENDER_GIT_COMMIT.slice(0, 7) : 'lokalno'
+  };
+}

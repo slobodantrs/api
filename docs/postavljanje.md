@@ -1,0 +1,72 @@
+# Postavljanje servisa – koraci za tebe
+
+Datum: 10.12.2026. Sve besplatno (odluka 10.12.2026). Lozinke i tajne upisuješ ti; ne šalji ih u razgovor i ne upisuj ih u fajlove projekta.
+
+Kada završiš korak, javi mi – ja proveravam ono što je označeno „Provera (ja)“.
+
+## Korak 1 – GitHub repozitorijum (≈ 5 min)
+1. Otvori https://github.com/new
+2. **Repository name:** `api`
+3. **Private** (preporuka – kod servisa ne mora biti javan).
+4. NE uključuj „Add a README“, „.gitignore“ ni „license“ (projekat ih već ima).
+5. Klikni **Create repository**.
+6. U cmd:
+```
+cd /d C:\websites\api
+git remote add origin https://github.com/slobodantrs/api.git
+git push -u origin main
+```
+(ako ti je GitHub korisničko ime drugačije, zameni `slobodantrs`).
+
+## Korak 2 – Neon baza (≈ 10 min)
+1. Otvori https://neon.tech i napravi nalog (može preko GitHub naloga). Izaberi besplatan plan (**Free**).
+2. **Create project:**
+   - **Project name:** `svetprogramiranja-api`
+   - **Postgres version:** najnovija ponuđena
+   - **Region:** evropski, najbliži Render regionu koji ćeš izabrati u koraku 3 (npr. **AWS Europe Central – Frankfurt**).
+3. Na strani projekta klikni **Connect**. Izaberi **Pooled connection** isključeno (direktna veza) i kopiraj **Connection string** (počinje sa `postgresql://` i sadrži lozinku).
+4. Taj tekst je **tajna**: čuvaj ga samo u Render-u (korak 3) i, ako želiš lokalno, u fajlu `C:\websites\api\.env` (nije na GitHub-u).
+
+## Korak 3 – Render web servis (≈ 10 min)
+1. https://dashboard.render.com → **New** → **Web Service**.
+2. Izaberi GitHub repozitorijum `api` (ako ga nema: **Configure account** i dozvoli Render-u pristup tom repou).
+3. Podešavanja:
+   | Polje | Vrednost |
+   |---|---|
+   | Name | `api-svetprogramiranja` |
+   | Region | **Frankfurt (EU Central)** – isti kraj kao Neon baza |
+   | Branch | `main` |
+   | Runtime | Node |
+   | Build Command | `npm ci` |
+   | Start Command | `npm start` |
+   | Instance Type | **Free** |
+4. **Environment Variables** (Add Environment Variable):
+   | Key | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `MIGRATE_ON_START` | `true` |
+   | `DATABASE_URL` | connection string iz koraka 2 (tajna) |
+5. **Advanced → Health Check Path:** `/health`
+6. **Create Web Service.** Sačekaj da piše „Live“. Adresa je npr. `https://api-svetprogramiranja.onrender.com`.
+
+**Provera (ja):** `/health`, `/health/db` (treba da pokaže `"migracija": 1`), CORS.
+
+## Korak 4 – Domeni (≈ 10 min + čekanje DNS-a)
+1. Render → servis → **Settings** → **Custom Domains** → **Add Custom Domain**:
+   - `api.svetprogramiranja.com`
+   - `api.tehnikavozila.com`
+2. Render za svaki prikaže šta treba upisati u DNS – obično **CNAME** sa vrednošću `api-svetprogramiranja.onrender.com`.
+3. Kod registra domena (gde su DNS zapisi za svetprogramiranja.com, odnosno tehnikavozila.com) dodaj:
+   | Domen | Tip | Ime (Host) | Vrednost |
+   |---|---|---|---|
+   | svetprogramiranja.com | CNAME | `api` | adresa koju Render prikaže |
+   | tehnikavozila.com | CNAME | `api` | adresa koju Render prikaže |
+   Ako je DNS na Cloudflare-u: za ove zapise isključi narandžasti oblak (**DNS only**), bar dok Render ne izda sertifikat.
+4. U Render-u klikni **Verify** kod svakog domena. HTTPS sertifikat se napravi sam (može da potraje do sat vremena).
+
+**Provera (ja):** `https://api.svetprogramiranja.com/health` i `https://api.tehnikavozila.com/health`.
+
+## Posle toga
+- Faza 2 (nalozi) i faza 3 (testovi i admin pregled) – radim ja; ti posle svakog mog commit-a uradiš `git push` u `C:\websites\api`, a Render sam postavi novu verziju.
+- Pre časa sa testovima: 2–3 minuta ranije otvori `https://api.svetprogramiranja.com/health` da se servis probudi (besplatan plan).
+- Backup baze (jednom nedeljno) – skriptu pravim u fazi 3, pre nego što se upišu pravi podaci.
