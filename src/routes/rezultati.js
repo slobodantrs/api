@@ -68,6 +68,16 @@ export function rezultati({ baza }) {
       const jezik = b.jezik === 'en' ? 'en' : 'sr';
       const sajt = odrediSajt(req.headers.origin, b.sajt);   // 11.12.2026 – ranije: iz tela zahteva (b.sajt)
       const naslov = typeof b.naslov === 'string' && b.naslov.trim() ? b.naslov.trim().slice(0, 200) : b.test;
+      // 11.12.2026 – oblast testa i nazivi tema (za admin pregled po temama); oba nisu obavezna
+      const oblast = typeof b.oblast === 'string' && b.oblast.trim() ? b.oblast.trim().slice(0, 80) : null;
+      let teme = null;
+      if (b.teme && typeof b.teme === 'object' && !Array.isArray(b.teme)) {
+        const parovi = Object.entries(b.teme)
+          .filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v.trim())
+          .slice(0, 50)
+          .map(([k, v]) => [k.slice(0, 60), v.trim().slice(0, 80)]);
+        if (parovi.length) teme = JSON.stringify(Object.fromEntries(parovi));
+      }
       const odgovori = Array.isArray(b.odgovori) ? b.odgovori : [];
       if (!odgovori.length || odgovori.length > 200) return lose(res, 'losi_odgovori', 'Nema odgovora ili ih je previše.');
 
@@ -96,11 +106,13 @@ export function rezultati({ baza }) {
 
       const sacuvano = await baza.uTransakciji(async (q) => {
         const { rows: [t] } = await q(
-          `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (sajt, oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja
+          // 11.12.2026 – i oblast i nazivi tema (migracija 005); postojeća vrednost ostaje ako nova nije poslata
+          `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja, oblast, teme)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+           ON CONFLICT (sajt, oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja,
+             oblast = coalesce(EXCLUDED.oblast, testovi.oblast), teme = coalesce(EXCLUDED.teme, testovi.teme)
            RETURNING id`,
-          [b.test, verzija, sajt, jezik, naslov, redovi.length]
+          [b.test, verzija, sajt, jezik, naslov, redovi.length, oblast, teme]
         );
         const { rows: [p] } = await q(
           `INSERT INTO pokusaji (korisnik_id, test_id, trajanje_s, poeni, max_poeni, procenat, ocena, skala)

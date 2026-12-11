@@ -234,3 +234,9 @@ Na sajtovima: tehnikavozila – `public/js/nalog.js`, `public/js/rezultatTesta.j
 | 29 | `src/routes/rezultati.js` | sajt iz Origin-a, ne iz tela |
 | 30 | `admin.js`, `nalog.js`, `config.js` | filteri i prikaz sajta |
 | 31 | `test/sajt.test.js` | provera pre commit-a |
+
+## Dopuna 11.12.2026 – oblast testa i pregled „Učenici i teme“
+- `migrations/005_oblast_testa.sql` – polja `oblast` i `teme` (jsonb) u tabeli `testovi`, indeks na `odgovori.tema`. Napomena: komentar ne sme da stoji u istom redu posle `;`, jer `src/migracije.js` deli naredbe po `;` na kraju reda.
+- `src/routes/rezultati.js` – prima `oblast` i `teme`; `ON CONFLICT` čuva postojeću vrednost ako nova nije poslata.
+- `src/routes/admin.js` – ruta `GET /pregled` (tri upita: korisnici, ćelije učenik × tema, a kolone se slažu iz ćelija), filter `oblast`, polje `oblast` u `/pokusaji` i `/testovi`.
+- `test/pregled.test.js` – 7 testova (upis oblasti, pregled, filteri, pitanja bez teme).

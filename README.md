@@ -33,6 +33,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `GET /v1/admin/pokusaji.csv?…` | admin: isto, CSV za Excel |
 | `GET /v1/admin/pokusaji/:id` | admin: odgovor na svako pitanje |
 | `GET /v1/admin/testovi?sajt=`, `GET /v1/admin/statistika?test=&sajt=` | admin: katalog testova (sa sajtom); tačnost po pitanju (11.12.2026: filter `sajt`) |
+| `GET /v1/admin/pregled?sajt=&oblast=&nadimak=&od=&do=` | admin: učenici, teme i ćelije učenik × tema (broj odgovora i tačnih) za pregled „Učenici i teme“; uz `/pokusaji` i filter `oblast` (11.12.2026, migracija 005) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.
 

@@ -1,6 +1,7 @@
 // 10.12.2026 – faza 2: admin rute (samo uloga admin).
 // GET /korisnici, POST /korisnici/:id/lozinka (nova lozinka za učenika koji je zaboravio), DELETE /korisnici/:id
 // 10.12.2026 – faza 3: „Ko je radio testove“ – GET /testovi, /pokusaji, /pokusaji.csv, /pokusaji/:id, /statistika
+// 11.12.2026 – GET /pregled (učenici × teme, za kartice i tabelu u bojama); filter oblast; oblast u pokušajima
 import { Router } from 'express';
 import { hesirajLozinku } from '../lozinke.js';
 import { proveriLozinkuPravila } from '../pravila.js';
@@ -29,6 +30,8 @@ function filteriPokusaja(upit) {
   if (typeof upit.test === 'string' && upit.test.trim()) dodaj('t.oznaka = ?', upit.test.trim().slice(0, 80));
   // 11.12.2026 – sajt (tačna oznaka iz spiska SAJTOVI; nepoznata vrednost se ne uzima u obzir)
   if (SAJTOVI.includes(upit.sajt)) dodaj('t.sajt = ?', upit.sajt);
+  // 11.12.2026 – oblast (tačan naziv; stari testovi bez oblasti imaju naslov testa kao oblast)
+  if (typeof upit.oblast === 'string' && upit.oblast.trim()) dodaj('coalesce(t.oblast, t.naslov) = ?', upit.oblast.trim().slice(0, 200));
   if (DATUM.test(upit.od || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date >= ?::date", upit.od);
   if (DATUM.test(upit.do || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date <= ?::date", upit.do);
   return { gde: uslovi.length ? 'WHERE ' + uslovi.join(' AND ') : '', vrednosti };
@@ -36,6 +39,7 @@ function filteriPokusaja(upit) {
 
 const UPIT_POKUSAJA = `
   SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.sajt, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
+         coalesce(t.oblast, t.naslov) AS oblast,
          p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
     FROM pokusaji p
     JOIN testovi t ON t.id = p.test_id
@@ -58,7 +62,8 @@ export function admin({ baza }) {
     try {
       const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : '';
       const { rows } = await baza.query(
-        `SELECT t.id, t.sajt, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja,
+        // 11.12.2026 – i oblast (stari testovi bez oblasti: naslov testa)
+        `SELECT t.id, t.sajt, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja, coalesce(t.oblast, t.naslov) AS oblast,
                 count(p.id)::int AS broj_pokusaja,
                 round(avg(p.procenat), 1)::float AS prosek_procenat,
                 max(p.zavrseno) AS poslednji
@@ -131,6 +136,49 @@ export function admin({ baza }) {
         [test, sajt]
       );
       res.json({ test, sajt: sajt || null, pitanja: rows });
+    } catch (g) { dalje(g); }
+  });
+
+  // 11.12.2026 – pregled po učenicima i temama (admin strana, kartice i tabela u bojama).
+  // Filteri kao za pokušaje (sajt, oblast, nadimak, od, do). Vraća:
+  //   korisnici – po učeniku: broj pokušaja, prosečna ocena i procenat, poslednja aktivnost, oblasti;
+  //   teme      – kolone tabele (oblast, tema, naziv), samo teme koje su radili učenici iz filtera;
+  //   celije    – po učeniku i temi: koliko odgovora i koliko tačnih.
+  r.get('/pregled', async (req, res, dalje) => {
+    try {
+      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const izvor = `FROM pokusaji p JOIN testovi t ON t.id = p.test_id JOIN korisnici k ON k.id = p.korisnik_id ${gde}`;
+      const { rows: korisnici } = await baza.query(
+        `SELECT k.id, k.nadimak, count(p.id)::int AS broj_pokusaja,
+                round(avg(p.ocena), 2)::float AS prosek_ocena,
+                round(avg(p.procenat), 1)::float AS prosek_procenat,
+                max(p.zavrseno) AS poslednji,
+                array_agg(DISTINCT coalesce(t.oblast, t.naslov)) AS oblasti
+           ${izvor}
+          GROUP BY k.id, k.nadimak
+          ORDER BY max(p.zavrseno) DESC
+          LIMIT 500`,
+        vrednosti
+      );
+      const { rows: celije } = await baza.query(
+        // pitanja bez teme (npr. quiz.js na tehnikavozila) idu u jednu kolonu „ceo test“ (tema '')
+        `SELECT p.korisnik_id, coalesce(t.oblast, t.naslov) AS oblast, coalesce(o.tema, '') AS tema,
+                CASE WHEN o.tema IS NULL THEN 'ceo test' ELSE max(t.teme ->> o.tema) END AS naziv,
+                count(*)::int AS ukupno,
+                sum(CASE WHEN o.tacno THEN 1 ELSE 0 END)::int AS tacnih
+           FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
+           JOIN korisnici k ON k.id = p.korisnik_id
+           ${gde}
+          GROUP BY p.korisnik_id, coalesce(t.oblast, t.naslov), o.tema`,
+        vrednosti
+      );
+      const kolone = new Map();
+      for (const c of celije) {
+        const kljuc = c.oblast + '\u0000' + c.tema;
+        if (!kolone.has(kljuc) || (!kolone.get(kljuc).naziv && c.naziv)) kolone.set(kljuc, { oblast: c.oblast, tema: c.tema, naziv: c.naziv || null });
+      }
+      const teme = [...kolone.values()].sort((a, b) => a.oblast.localeCompare(b.oblast, 'sr') || (a.naziv || a.tema).localeCompare(b.naziv || b.tema, 'sr'));
+      res.json({ korisnici, teme, celije: celije.map(({ naziv, ...c }) => c) });
     } catch (g) { dalje(g); }
   });
 
