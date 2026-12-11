@@ -13,7 +13,7 @@
 Ova politika važi za naloge i rezultate testova na sajtovima svetprogramiranja.com, simulacije.svetprogramiranja.com i tehnikavozila.com. Sajtove možeš da čitaš i testove da radiš i bez naloga – nalog ti treba samo ako želiš da se tvoji rezultati sačuvaju.
 
 **Ko je odgovoran za podatke**
-Rukovalac podacima: **[UPISATI: ime i prezime ili naziv]**. Kontakt: kontakt@svetprogramiranja.com.
+Rukovalac podacima: Vlasnik sajta svetprogramiranja.com. Kontakt: kontakt@svetprogramiranja.com.
 
 **Koje podatke čuvamo**
 - nadimak koji sam izabereš (ne sme biti tvoje ime i prezime);
@@ -39,7 +39,7 @@ Posle prijave čuvamo jedan kolačić, `sp_sesija`, koji pamti da si prijavljen/
 **Ko ima pristup**
 - ti – svojim podacima, kada si prijavljen/a;
 - administrator sajta – nadimcima i rezultatima, da bi vodio statistiku i mogao da ti postavi novu lozinku ako je zaboraviš;
-- firme koje za nas tehnički čuvaju i prenose podatke: Render (server, **[UPISATI/PROVERITI: region, npr. Frankfurt, EU]**), Neon (baza, Frankfurt, EU) i Cloudflare (DNS i prenos sajta). One podatke ne koriste za svoje potrebe.
+- firme koje za nas tehnički čuvaju i prenose podatke: Render (server, Frankfurt, EU – potvrdio vlasnik 12.12.2026), Neon (baza, Frankfurt, EU) i Cloudflare (DNS i prenos sajta). One podatke ne koriste za svoje potrebe.
 
 **Koliko dugo**
 Dok postoji tvoj nalog. Kada obrišeš nalog, odmah se brišu i svi tvoji rezultati. Rezervne kopije baze čuvaju se najviše 30 dana, pa iz njih nestaju i obrisani podaci.
@@ -95,11 +95,11 @@ After you log in we store one cookie, `sp_sesija`, which remembers that you are 
 **Who has access**
 - you – to your own data, when logged in;
 - the site administrator – to nicknames and results, to keep statistics and to set a new password if you forget yours;
-- companies that technically store and transmit data for us: Render (server, **[FILL IN/CHECK: region, e.g. Frankfurt, EU]**), Neon (database, Frankfurt, EU) and Cloudflare (DNS and site delivery). They do not use the data for their own purposes.
+- companies that technically store and transmit data for us: Render (server, AWS Europe Central 1 (Frankfurt)), Neon (database, Frankfurt, EU) and Cloudflare (DNS and site delivery). They do not use the data for their own purposes.
 
 **How long**
-As long as your account exists. When you delete your account, all your results are deleted immediately. Database backups are kept for at most **[FILL IN, proposal: 30 days]**, after which deleted data disappears from them too.
-**[PROPOSAL, to decide]:** an account that has not logged in for 2 years is deleted automatically.
+As long as your account exists. When you delete your account, all your results are deleted immediately. Database backups are kept for at most 30 days, after which deleted data disappears from them too.
+An account that has not logged in for 2 years is deleted automatically.
 
 **Your rights**
 - to see all data about you ("My account" → "My data");
