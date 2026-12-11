@@ -80,6 +80,26 @@ Lozinku za admin nalog biraš i unosiš samo ti.
    Treba da piše `UPDATE 1`.
 3. Javi mi nadimak (ne lozinku), pa proverim da admin rute rade.
 
+## Korak 6 – Automatska rezervna kopija (12.12.2026, urađeno)
+
+- `scripts\backup_zakazano.bat` pokreće `npm run backup` i ispis dopisuje u `backup\dnevnik.txt` (samo broj redova po tabeli, bez lozinki).
+- `npm run backup` od 12.12.2026 **sam briše kopije starije od 30 dana** (kako piše u politici privatnosti), i kada nova kopija ne uspe. Za probu bez brisanja: `npm run backup -- --sacuvaj-stare`.
+- Zakazani zadatak u Windows-u (napravljen 12.12.2026, nedeljom u 20:00; radi samo kad je računar uključen):
+  ```
+  schtasks /Create /TN "API svetprogramiranja - backup baze" /TR "C:\websites\api\scripts\backup_zakazano.bat" /SC WEEKLY /D SUN /ST 20:00 /F
+  ```
+- Provera: `schtasks /Query /TN "API svetprogramiranja - backup baze"`; ručno pokretanje: `schtasks /Run /TN "API svetprogramiranja - backup baze"`; brisanje zadatka: `schtasks /Delete /TN "API svetprogramiranja - backup baze" /F`.
+- Ako je računar nedeljom uveče često ugašen, promeni dan/vreme (ponovo `/Create ... /F`) ili `/SC DAILY`.
+
+### Šta od politike privatnosti radi samo
+| Obaveza | Kako |
+|---|---|
+| brisanje naloga briše i rezultate | baza (ON DELETE CASCADE) |
+| nalog bez prijave 2 godine se briše | `src/ciscenje.js`, svakog dana u servisu |
+| istekle prijave (30 dana) se brišu | `src/ciscenje.js`, svakog dana |
+| IP adresa se ne čuva | servis je ne upisuje (baza i dnevnik) |
+| kopije najviše 30 dana | Neon istorija 6 h (sama); lokalne kopije: `npm run backup` + zakazani zadatak |
+
 ## Posle toga
 - Faza 2 (nalozi) i faza 3 (testovi i admin pregled) – radim ja; ti posle svakog mog commit-a uradiš `git push` u `C:\websites\api`, a Render sam postavi novu verziju.
 - Pre časa sa testovima: 2–3 minuta ranije otvori `https://api.svetprogramiranja.com/health` da se servis probudi (besplatan plan).

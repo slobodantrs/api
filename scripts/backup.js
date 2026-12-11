@@ -2,7 +2,10 @@
 // Pokretanje (cmd):  cd /d C:\websites\api  i  npm run backup
 // Treba DATABASE_URL u fajlu .env (Neon → Connect, direktna veza). Kopija ide u folder backup\ (NIKAD na GitHub – u .gitignore je).
 // Politika privatnosti obećava da obrisani podaci nestaju iz kopija za najviše 30 dana:
-//   npm run backup -- --obrisi-stare   briše kopije starije od 30 dana (inače ih samo nabroji).
+// 12.12.2026 – kopije starije od 30 dana brišu se SAME pri svakom pokretanju, i kada kopija ne uspe
+// (npr. nema interneta). Ranije: samo uz --obrisi-stare (taj dodatak i dalje radi, ništa ne menja).
+// Samo za probu: --sacuvaj-stare (stare kopije samo nabroji, ne briše).
+// Automatsko pokretanje jednom nedeljno: scripts\backup_zakazano.bat (Windows Zakazani zadaci, vidi docs/postavljanje.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +16,24 @@ const FOLDER = path.join(KOREN, 'backup');
 const TABELE = ['schema_migrations', 'korisnici', 'testovi', 'pokusaji', 'odgovori', 'grupe', 'clanstva'];   // sesije se ne čuvaju
 const DANA = 30;
 
+// 12.12.2026 – brisanje kopija starijih od 30 dana (po datumu izmene fajla)
+function obrisiStare() {
+  if (!fs.existsSync(FOLDER)) return;
+  const granica = Date.now() - DANA * 24 * 3600 * 1000;
+  const stare = fs.readdirSync(FOLDER).filter((f) => /^baza_.*\.json$/.test(f) && fs.statSync(path.join(FOLDER, f)).mtimeMs < granica);
+  if (!stare.length) return;
+  if (process.argv.includes('--sacuvaj-stare')) {
+    console.log(`Kopije starije od ${DANA} dana (nisu obrisane zbog --sacuvaj-stare):\n  ${stare.join('\n  ')}`);
+    return;
+  }
+  for (const f of stare) fs.unlinkSync(path.join(FOLDER, f));
+  console.log(`Obrisane kopije starije od ${DANA} dana: ${stare.length}`);
+}
+
+console.log(`--- ${new Date().toLocaleString('sr-Latn-RS')} ---`);
 if (!process.env.DATABASE_URL) {
   console.error('Nema DATABASE_URL. Upiši ga u C:\\websites\\api\\.env (vidi .env.example).');
+  obrisiStare();   // 12.12.2026 – stare kopije se brišu i kada nove nema
   process.exit(1);
 }
 
@@ -31,14 +50,11 @@ try {
   fs.writeFileSync(path.join(FOLDER, ime), JSON.stringify(kopija));
   console.log(`Sačuvano: backup\\${ime}`);
 
-  const granica = Date.now() - DANA * 24 * 3600 * 1000;
-  const stare = fs.readdirSync(FOLDER).filter((f) => /^baza_.*\.json$/.test(f) && fs.statSync(path.join(FOLDER, f)).mtimeMs < granica);
-  if (stare.length && process.argv.includes('--obrisi-stare')) {
-    for (const f of stare) fs.unlinkSync(path.join(FOLDER, f));
-    console.log(`Obrisane kopije starije od ${DANA} dana: ${stare.length}`);
-  } else if (stare.length) {
-    console.log(`Kopije starije od ${DANA} dana (obriši ih: npm run backup -- --obrisi-stare):\n  ${stare.join('\n  ')}`);
-  }
+} catch (g) {
+  // 12.12.2026 – bez lozinke i adrese baze u poruci
+  console.error(`Kopija NIJE napravljena: ${g.code || g.message}`);
+  process.exitCode = 1;
 } finally {
   await baza.zatvori();
+  obrisiStare();   // 12.12.2026 – uvek (ranije samo posle uspešne kopije i uz --obrisi-stare)
 }
