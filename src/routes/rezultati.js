@@ -8,7 +8,26 @@ import { traziPrijavu } from '../zastita.js';
 const lose = (res, greska, poruka) => res.status(400).json({ greska, poruka });
 
 const OZNAKA = /^[a-z0-9_]{3,80}$/;
-const SAJTOVI = new Set(['svetprogramiranja.com', 'simulacije.svetprogramiranja.com', 'tehnikavozila.com']);
+// 11.12.2026 – sajt testa je kratka oznaka (migracija 004); ranije: SAJTOVI = domeni iz tela zahteva
+// const SAJTOVI = new Set(['svetprogramiranja.com', 'simulacije.svetprogramiranja.com', 'tehnikavozila.com']);
+export const SAJTOVI = ['svetprogramiranja', 'tehnikavozila', 'simulacije'];
+
+// 11.12.2026 – sajt se izvodi iz zaglavlja Origin (pregledač ga postavlja sam, stranica ne može da ga promeni).
+// Telo zahteva (polje sajt) uzima se u obzir samo kada Origin nije jedan od pravih sajtova (lokalna proba,
+// zahtev bez pregledača); prima i kratku oznaku i stari oblik domena ('svetprogramiranja.com').
+const SAJT_ZA_POREKLO = {
+  'https://svetprogramiranja.com': 'svetprogramiranja',
+  'https://www.svetprogramiranja.com': 'svetprogramiranja',
+  'https://simulacije.svetprogramiranja.com': 'simulacije',
+  'https://tehnikavozila.com': 'tehnikavozila',
+  'https://www.tehnikavozila.com': 'tehnikavozila'
+};
+export function odrediSajt(poreklo, izTela) {
+  if (poreklo && SAJT_ZA_POREKLO[poreklo]) return SAJT_ZA_POREKLO[poreklo];
+  const t = typeof izTela === 'string' ? izTela.trim().toLowerCase().replace(/^www\./, '') : '';
+  const kratko = t === 'simulacije.svetprogramiranja.com' ? 'simulacije' : t.replace(/\.com$/, '');
+  return SAJTOVI.includes(kratko) ? kratko : 'svetprogramiranja';
+}
 export const PODRAZUMEVANA_SKALA = [50, 65, 80, 90];   // isto kao data-skala u testOblast.js
 
 // skala: najmanji procenat za ocene 2, 3, 4 i 5 (rastući brojevi 1–100)
@@ -47,7 +66,7 @@ export function rezultati({ baza }) {
       if (typeof b.test !== 'string' || !OZNAKA.test(b.test)) return lose(res, 'los_test', 'Neispravna oznaka testa.');
       const verzija = Number.isInteger(b.verzija) && b.verzija >= 1 && b.verzija <= 1000 ? b.verzija : 1;
       const jezik = b.jezik === 'en' ? 'en' : 'sr';
-      const sajt = SAJTOVI.has(b.sajt) ? b.sajt : 'svetprogramiranja.com';
+      const sajt = odrediSajt(req.headers.origin, b.sajt);   // 11.12.2026 – ranije: iz tela zahteva (b.sajt)
       const naslov = typeof b.naslov === 'string' && b.naslov.trim() ? b.naslov.trim().slice(0, 200) : b.test;
       const odgovori = Array.isArray(b.odgovori) ? b.odgovori : [];
       if (!odgovori.length || odgovori.length > 200) return lose(res, 'losi_odgovori', 'Nema odgovora ili ih je previše.');
@@ -79,7 +98,7 @@ export function rezultati({ baza }) {
         const { rows: [t] } = await q(
           `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja)
            VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja
+           ON CONFLICT (sajt, oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja
            RETURNING id`,
           [b.test, verzija, sajt, jezik, naslov, redovi.length]
         );
@@ -95,7 +114,8 @@ export function rezultati({ baza }) {
         return p;
       });
 
-      res.status(201).json({ pokusaj: { id: sacuvano.id, zavrseno: sacuvano.zavrseno, poeni, max_poeni: maxPoeni, procenat, ocena } });
+      // 11.12.2026 – u odgovoru i sajt (ON CONFLICT iznad: 11.12.2026 – jedinstveno po sajtu, oznaci i verziji)
+      res.status(201).json({ pokusaj: { id: sacuvano.id, zavrseno: sacuvano.zavrseno, sajt, poeni, max_poeni: maxPoeni, procenat, ocena } });
     } catch (g) { dalje(g); }
   });
 

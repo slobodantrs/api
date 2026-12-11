@@ -140,9 +140,9 @@ test('admin: katalog testova, statistika po pitanju, CSV za Excel', async () => 
   assert.equal(csv.status, 200);
   assert.match(csv.headers['content-type'], /text\/csv/);
   const redovi = csv.text.replace(/^﻿/, '').trim().split('\r\n');
-  assert.equal(redovi[0], 'id;nadimak;test;naslov;jezik;zavrseno;trajanje_s;poeni;max_poeni;procenat;ocena');
+  assert.equal(redovi[0], 'id;nadimak;sajt;test;naslov;jezik;zavrseno;trajanje_s;poeni;max_poeni;procenat;ocena');   // 11.12.2026 – kolona sajt
   assert.equal(redovi.length, 3);
-  assert.match(redovi[1], /;Ucenik_A;python_osnove_test;/);
+  assert.match(redovi[1], /;Ucenik_A;svetprogramiranja;python_osnove_test;/);
 });
 
 test('brisanje naloga briše i njegove rezultate iz admin pregleda', async () => {

@@ -10,7 +10,8 @@ const PODRAZUMEVANI_DOMENI = [
 ];
 
 // lokalni razvoj sajtova (astro dev, python http.server …)
-const LOKALNI_DOMENI = ['http://localhost:4321', 'http://127.0.0.1:4321'];
+// 11.12.2026 – i port 4322: drugi sajt (npr. tehnikavozila) lokalno u isto vreme kad i svetprogramiranja na 4321
+const LOKALNI_DOMENI = ['http://localhost:4321', 'http://127.0.0.1:4321', 'http://localhost:4322', 'http://127.0.0.1:4322'];
 
 function spisak(vrednost) {
   return (vrednost || '').split(',').map(s => s.trim()).filter(Boolean);

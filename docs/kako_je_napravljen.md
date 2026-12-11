@@ -204,3 +204,33 @@ Na sajtu (projekat svetprogramiranja): `public/js/testOblast.js` (V2 – šalje 
 | 25 | `src/ciscenje.js` | obećanje iz politike privatnosti |
 | 26 | `scripts/backup.js`, `dev-memorija.js` | kopija baze, lokalna proba |
 | 27 | `test/rezultati.test.js` | provera pre commit-a |
+
+# Tehnikavozila.com – polje sajt (11.12.2026)
+
+Nalozi i rezultati sada rade i na tehnikavozila.com (strane `/prijava`, `/moj_nalog`, testovi). Baza je zajednička, pa uz test mora da stoji sa kog je sajta, da se statistika ne meša.
+
+## 28. `migrations/004_sajt_testa.sql`
+**Zašto prvo:** rute ne mogu da filtriraju po sajtu dok baza ne zna sajt.
+- Polje `sajt` je u tabeli **`testovi`** (ne u `pokusaji`): sajt je osobina testa, a pokušaj ga nasleđuje preko `test_id` – bez ponavljanja u svakom redu i bez mogućnosti da se pokušaji istog testa razlikuju po sajtu.
+- Polje je postojalo od 001, ali sa domenom iz tela zahteva (`svetprogramiranja.com`). Migracija ga prevodi u kratke oznake (`svetprogramiranja`, `tehnikavozila`, `simulacije`; sve dosadašnje = `svetprogramiranja`), dodaje proveru (CHECK) i menja jedinstvenost u `(sajt, oznaka, verzija)` – ista oznaka testa na dva sajta su dva testa.
+
+## 29. `src/routes/rezultati.js` – `odrediSajt(poreklo, izTela)`
+- Sajt se izvodi iz zaglavlja **Origin** (pregledač ga postavlja sam; stranica ne može da ga lažira). Telo zahteva (`sajt`) koristi se samo kad Origin nije jedan od pravih sajtova – lokalna proba (`localhost`) ili zahtev bez pregledača. Prima i stari oblik (`svetprogramiranja.com`), pa stari `testOblast.js` radi i dalje.
+- Odgovor `POST /v1/rezultati` vraća i `sajt`.
+
+## 30. `src/routes/admin.js`, `src/routes/nalog.js`, `src/config.js`
+- `filteriPokusaja` prima `sajt`; `/pokusaji`, `/pokusaji/:id` i CSV imaju kolonu `sajt`; `/testovi?sajt=` i `/statistika?test=&sajt=`.
+- `/v1/nalog/moji-podaci` uz svaki rezultat vraća i `sajt`.
+- Lokalni port `4322` (drugi sajt u isto vreme kad i svetprogramiranja na 4321).
+
+## 31. `test/sajt.test.js`
+6 testova: migracija starih zapisa, `odrediSajt`, Origin ima prednost nad telom, ista oznaka na dva sajta, filteri i statistika po sajtu, CSV, „moji podaci“, admin prava. Ukupno 54 testa.
+
+Na sajtovima: tehnikavozila – `public/js/nalog.js`, `public/js/rezultatTesta.js`, `doc/a14_nalozi_i_testovi.md`; svetprogramiranja – filter i kolona „Sajt“ u `/admin_testovi` (`public/js/adminTestovi.js`).
+
+| # | Fajl | Zašto tada |
+|---|---|---|
+| 28 | `migrations/004_sajt_testa.sql` | baza zna sajt testa |
+| 29 | `src/routes/rezultati.js` | sajt iz Origin-a, ne iz tela |
+| 30 | `admin.js`, `nalog.js`, `config.js` | filteri i prikaz sajta |
+| 31 | `test/sajt.test.js` | provera pre commit-a |

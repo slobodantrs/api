@@ -37,7 +37,7 @@ test('nadimak mora imati 3–30 znakova, uloga samo dozvoljena', async () => {
 test('pokušaj sa odgovorima; brisanje naloga briše i njegove rezultate', async () => {
   const { rows: [k] } = await baza.query("INSERT INTO korisnici (nadimak, lozinka_hes) VALUES ('Brisi1', 'x') RETURNING id");
   const { rows: [t] } = await baza.query(
-    "INSERT INTO testovi (oznaka, sajt, jezik, naslov, broj_pitanja) VALUES ('python_osnove_test', 'svetprogramiranja.com', 'sr', 'Osnovni Python', 15) RETURNING id");
+    "INSERT INTO testovi (oznaka, sajt, jezik, naslov, broj_pitanja) VALUES ('python_osnove_test', 'svetprogramiranja', 'sr', 'Osnovni Python', 15) RETURNING id");   // 11.12.2026 – kratka oznaka sajta (migracija 004)
   const { rows: [p] } = await baza.query(
     'INSERT INTO pokusaji (korisnik_id, test_id, poeni, max_poeni, procenat, ocena, trajanje_s) VALUES ($1, $2, 12, 15, 80, 4, 600) RETURNING id', [k.id, t.id]);
   await baza.query("INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni) VALUES ($1, 1, 'promenljive', true, 1), ($1, 2, 'petlje', false, 0)", [p.id]);

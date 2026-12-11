@@ -139,7 +139,7 @@ test('brisanje naloga traži lozinku i briše i rezultate', async () => {
   const { c, r: reg } = await registruj('Brise_se');
   const id = reg.body.korisnik.id;
   const { rows: [t] } = await baza.query(
-    "INSERT INTO testovi (oznaka, sajt, jezik, naslov, broj_pitanja) VALUES ('t_brisanje', 'svetprogramiranja.com', 'sr', 'T', 3) RETURNING id");
+    "INSERT INTO testovi (oznaka, sajt, jezik, naslov, broj_pitanja) VALUES ('t_brisanje', 'svetprogramiranja', 'sr', 'T', 3) RETURNING id");   // 11.12.2026 – kratka oznaka sajta (migracija 004)
   await baza.query('INSERT INTO pokusaji (korisnik_id, test_id, poeni, max_poeni, procenat, ocena) VALUES ($1, $2, 2, 3, 66.67, 4)', [id, t.id]);
   const losa = await request(app).delete('/v1/nalog').set('Origin', SAJT).set('Cookie', c).send({ lozinka: 'netacna-lozinka' });
   assert.equal(losa.status, 401);

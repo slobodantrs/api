@@ -122,7 +122,8 @@ export function nalog({ baza, podesavanja }) {
         [req.korisnik.id]
       );
       const { rows: pokusaji } = await baza.query(
-        `SELECT t.oznaka AS test, t.naslov, t.jezik, p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
+        // 11.12.2026 – i sajt testa (nalog je zajednički za tri sajta)
+        `SELECT t.sajt, t.oznaka AS test, t.naslov, t.jezik, p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
            FROM pokusaji p JOIN testovi t ON t.id = p.test_id
           WHERE p.korisnik_id = $1 ORDER BY p.zavrseno DESC`,
         [req.korisnik.id]

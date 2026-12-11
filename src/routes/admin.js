@@ -6,6 +6,8 @@ import { hesirajLozinku } from '../lozinke.js';
 import { proveriLozinkuPravila } from '../pravila.js';
 import { obrisiSesijeKorisnika } from '../sesije.js';
 import { traziUlogu } from '../zastita.js';
+// 11.12.2026 – filter po sajtu (svetprogramiranja, tehnikavozila, simulacije)
+import { SAJTOVI } from './rezultati.js';
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 
@@ -15,6 +17,7 @@ function idIzPutanje(req) {
 }
 
 // 10.12.2026 – filteri za pregled pokušaja: korisnik_id (tačno), nadimak (deo), test (oznaka), od/do (datum, po beogradskom vremenu)
+// 11.12.2026 – i sajt
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 function filteriPokusaja(upit) {
   const uslovi = [];
@@ -24,13 +27,15 @@ function filteriPokusaja(upit) {
   if (Number.isInteger(id) && id > 0) dodaj('p.korisnik_id = ?', id);
   if (typeof upit.nadimak === 'string' && upit.nadimak.trim()) dodaj("lower(k.nadimak) LIKE '%' || lower(?) || '%'", upit.nadimak.trim().slice(0, 30));
   if (typeof upit.test === 'string' && upit.test.trim()) dodaj('t.oznaka = ?', upit.test.trim().slice(0, 80));
+  // 11.12.2026 – sajt (tačna oznaka iz spiska SAJTOVI; nepoznata vrednost se ne uzima u obzir)
+  if (SAJTOVI.includes(upit.sajt)) dodaj('t.sajt = ?', upit.sajt);
   if (DATUM.test(upit.od || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date >= ?::date", upit.od);
   if (DATUM.test(upit.do || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date <= ?::date", upit.do);
   return { gde: uslovi.length ? 'WHERE ' + uslovi.join(' AND ') : '', vrednosti };
 }
 
 const UPIT_POKUSAJA = `
-  SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
+  SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.sajt, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
          p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
     FROM pokusaji p
     JOIN testovi t ON t.id = p.test_id
@@ -48,15 +53,19 @@ export function admin({ baza }) {
   r.use(traziUlogu('admin'));
 
   // katalog testova sa brojem pokušaja i prosekom (za izbor u filteru)
+  // 11.12.2026 – i sajt testa; ?sajt= samo testovi jednog sajta
   r.get('/testovi', async (req, res, dalje) => {
     try {
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : '';
       const { rows } = await baza.query(
-        `SELECT t.id, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja,
+        `SELECT t.id, t.sajt, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja,
                 count(p.id)::int AS broj_pokusaja,
                 round(avg(p.procenat), 1)::float AS prosek_procenat,
                 max(p.zavrseno) AS poslednji
            FROM testovi t LEFT JOIN pokusaji p ON p.test_id = t.id
-          GROUP BY t.id ORDER BY max(p.zavrseno) DESC NULLS LAST, t.oznaka`
+          WHERE $1 = '' OR t.sajt = $1
+          GROUP BY t.id ORDER BY max(p.zavrseno) DESC NULLS LAST, t.oznaka`,
+        [sajt]
       );
       res.json({ testovi: rows });
     } catch (g) { dalje(g); }
@@ -83,7 +92,8 @@ export function admin({ baza }) {
     try {
       const { gde, vrednosti } = filteriPokusaja(req.query);
       const { rows } = await baza.query(`${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 50000`, vrednosti);
-      const kolone = ['id', 'nadimak', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena'];
+      // 11.12.2026 – dodata kolona sajt
+      const kolone = ['id', 'nadimak', 'sajt', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena'];
       const tekst = '\uFEFF' + [kolone.join(';'), ...rows.map((red) => kolone.map((k) => csvPolje(red[k])).join(';'))].join('\r\n') + '\r\n';
       res.set('Content-Type', 'text/csv; charset=utf-8');
       res.set('Content-Disposition', 'attachment; filename="pokusaji.csv"');
@@ -105,20 +115,22 @@ export function admin({ baza }) {
   });
 
   // statistika po pitanju za jedan test (?test=oznaka): koliko puta je pitanje tačno urađeno – „najteža pitanja“
+  // 11.12.2026 – ?sajt= (ista oznaka testa može da postoji na dva sajta)
   r.get('/statistika', async (req, res, dalje) => {
     try {
       const test = typeof req.query.test === 'string' ? req.query.test.slice(0, 80) : '';
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : '';
       if (!test) return lose(res, 400, 'nema_testa', 'Izaberi test.');
       const { rows } = await baza.query(
         `SELECT o.pitanje, max(o.tema) AS tema, count(*)::int AS odgovora,
                 sum(CASE WHEN o.tacno THEN 1 ELSE 0 END)::int AS tacnih,
                 round(100.0 * sum(CASE WHEN o.tacno THEN 1 ELSE 0 END) / count(*), 1)::float AS procenat_tacnih
            FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
-          WHERE t.oznaka = $1
+          WHERE t.oznaka = $1 AND ($2 = '' OR t.sajt = $2)
           GROUP BY o.pitanje ORDER BY o.pitanje`,
-        [test]
+        [test, sajt]
       );
-      res.json({ test, pitanja: rows });
+      res.json({ test, sajt: sajt || null, pitanja: rows });
     } catch (g) { dalje(g); }
   });
 

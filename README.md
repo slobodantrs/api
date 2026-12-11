@@ -10,6 +10,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 - **Faza 1 – osnova:** gotova i postavljena (Render + Neon, `api.svetprogramiranja.com`, `api.tehnikavozila.com`).
 - **Faza 2 – nalozi** (nadimak + lozinka, bez e-adrese): servis gotov (10.12.2026), 39 automatskih testova; nacrt politike privatnosti u `docs/politika_privatnosti_nacrt.md`. Strane na svetprogramiranja.com: `/prijava`, `/moj_nalog`, `/login`, `/my_account` (10.12.2026).
 - **Faza 3 – rezultati i admin pregled:** servis gotov (10.12.2026), 48 testova; na sajtu `/python_osnove_test` čuva rezultat, admin strana `/admin_testovi`.
+- **Tehnikavozila.com (11.12.2026):** polje `sajt` uz test (migracija `004_sajt_testa.sql`: `svetprogramiranja`, `tehnikavozila`, `simulacije`), sajt se izvodi iz zaglavlja Origin, admin filteri po sajtu; 54 testa. Strane `/prijava` i `/moj_nalog` na tehnikavozila.com zovu `https://api.tehnikavozila.com`.
 
 ## Adrese
 | Adresa | Šta vraća |
@@ -27,11 +28,11 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `GET /v1/admin/korisnici?trazi=` | admin: spisak korisnika |
 | `POST /v1/admin/korisnici/:id/lozinka` | admin: `{nova_lozinka}` za učenika koji je zaboravio lozinku |
 | `DELETE /v1/admin/korisnici/:id` | admin: briše korisnika |
-| `POST /v1/rezultati` | prijavljen korisnik: rezultat testa (`test`, `verzija`, `jezik`, `naslov`, `max_poeni`, `skala`, `trajanje_s`, `odgovori[]`) |
-| `GET /v1/admin/pokusaji?nadimak=&korisnik_id=&test=&od=&do=&strana=` | admin: ko je radio testove (po 200) |
+| `POST /v1/rezultati` | prijavljen korisnik: rezultat testa (`test`, `verzija`, `jezik`, `naslov`, `max_poeni`, `skala`, `trajanje_s`, `odgovori[]`); sajt servis određuje iz zaglavlja `Origin` (polje `sajt` iz tela samo kad Origin nije jedan od tri sajta, npr. lokalno) – 11.12.2026 |
+| `GET /v1/admin/pokusaji?sajt=&nadimak=&korisnik_id=&test=&od=&do=&strana=` | admin: ko je radio testove (po 200); `sajt` = `svetprogramiranja`, `tehnikavozila` ili `simulacije` (11.12.2026) |
 | `GET /v1/admin/pokusaji.csv?…` | admin: isto, CSV za Excel |
 | `GET /v1/admin/pokusaji/:id` | admin: odgovor na svako pitanje |
-| `GET /v1/admin/testovi`, `GET /v1/admin/statistika?test=` | admin: katalog testova; tačnost po pitanju |
+| `GET /v1/admin/testovi?sajt=`, `GET /v1/admin/statistika?test=&sajt=` | admin: katalog testova (sa sajtom); tačnost po pitanju (11.12.2026: filter `sajt`) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.
 
@@ -49,7 +50,7 @@ Sa bazom: u `.env` upiši `DATABASE_URL` (Neon), pa `npm run migrate`.
 
 Backup (10.12.2026, jednom nedeljno): u `.env` upiši `DATABASE_URL`, pa `npm run backup` – kopija u `backup\` (nikad na GitHub).
 
-Bez Neon-a (10.12.2026): `npm run dev:memorija` pokreće servis sa bazom u memoriji (PGlite) na portu 3000 – za probu strana za prijavu sa lokalnim sajtom (`http://localhost:4321` ili `http://127.0.0.1:4321`). Podaci nestaju kad se servis ugasi.
+Bez Neon-a (10.12.2026): `npm run dev:memorija` pokreće servis sa bazom u memoriji (PGlite) na portu 3000 – za probu strana za prijavu sa lokalnim sajtom (`http://localhost:4321` ili `http://127.0.0.1:4321`; od 11.12.2026 i port `4322`, za drugi sajt u isto vreme, npr. `python -m http.server 4322` u `dist` tehnikavozila). Podaci nestaju kad se servis ugasi.
 
 ## Struktura
 | Fajl | Uloga |
