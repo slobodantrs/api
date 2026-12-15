@@ -11,6 +11,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 - **Faza 2 – nalozi** (nadimak + lozinka, bez e-adrese): servis gotov (10.12.2026), 39 automatskih testova; nacrt politike privatnosti u `docs/politika_privatnosti_nacrt.md`. Strane na svetprogramiranja.com: `/prijava`, `/moj_nalog`, `/login`, `/my_account` (10.12.2026).
 - **Faza 3 – rezultati i admin pregled:** servis gotov (10.12.2026), 48 testova; na sajtu `/python_osnove_test` čuva rezultat, admin strana `/admin_testovi`.
 - **Tehnikavozila.com (11.12.2026):** polje `sajt` uz test (migracija `004_sajt_testa.sql`: `svetprogramiranja`, `tehnikavozila`, `simulacije`), sajt se izvodi iz zaglavlja Origin, admin filteri po sajtu; 54 testa. Strane `/prijava` i `/moj_nalog` na tehnikavozila.com zovu `https://api.tehnikavozila.com`.
+- **Slanje testa i ocenjivanje (15.12.2026):** migracija `006_slanje_i_ocenjivanje.sql`; učenik uz pristanak čuva i odgovore, otvara svoj test i šalje ga nastavniku, admin ocenjuje; strane na tehnikavozila.com (`/moj_nalog`, `/admin_testovi`); 76 testova. Prenos na druga dva sajta: kraj `docs/kako_je_napravljen.md`.
 
 ## Adrese
 | Adresa | Šta vraća |
@@ -25,13 +26,20 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `POST /v1/nalog/lozinka` | `{stara, nova}` → nova lozinka, odjava sa drugih uređaja |
 | `GET /v1/nalog/moji-podaci` | sve što servis čuva o korisniku |
 | `DELETE /v1/nalog` | `{lozinka}` → briše nalog i sve rezultate |
+| `POST /v1/nalog/saglasnost` | `{odgovori: true/false}` – pristanak na čuvanje teksta odgovora; povlačenje briše tekst neposlatih testova (15.12.2026) |
 | `GET /v1/admin/korisnici?trazi=` | admin: spisak korisnika |
 | `POST /v1/admin/korisnici/:id/lozinka` | admin: `{nova_lozinka}` za učenika koji je zaboravio lozinku |
 | `DELETE /v1/admin/korisnici/:id` | admin: briše korisnika |
 | `POST /v1/rezultati` | prijavljen korisnik: rezultat testa (`test`, `verzija`, `jezik`, `naslov`, `max_poeni`, `skala`, `trajanje_s`, `odgovori[]`); sajt servis određuje iz zaglavlja `Origin` (polje `sajt` iz tela samo kad Origin nije jedan od tri sajta, npr. lokalno) – 11.12.2026 |
+| `POST /v1/rezultati`, dodatna polja | `predmet`, `smer`, `kljuc`, `sadrzaj[]`, `odgovori[].ceka`; ništa nije obavezno (15.12.2026) |
+| `GET /v1/rezultati/:id` | učenik otvara svoj test: odgovori, ocena i komentar nastavnika (15.12.2026) |
+| `POST /v1/rezultati/:id/posalji` | učenik šalje svoj test nastavniku: `{smer}` ako test nema svoj smer (15.12.2026) |
 | `GET /v1/admin/pokusaji?sajt=&nadimak=&korisnik_id=&test=&od=&do=&strana=` | admin: ko je radio testove (po 200); `sajt` = `svetprogramiranja`, `tehnikavozila` ili `simulacije` (11.12.2026) |
 | `GET /v1/admin/pokusaji.csv?…` | admin: isto, CSV za Excel |
 | `GET /v1/admin/pokusaji/:id` | admin: odgovor na svako pitanje |
+| `GET /v1/admin/pokusaji?predmet=&smer=&stanje=&id=` | admin: dodatni filteri; stanje `sacuvan`, `ceka`, `ocenjen`; ID kao `TV-000123` (15.12.2026) |
+| `GET /v1/admin/ceka`, `GET /v1/admin/filteri` | admin: koliko testova čeka ocenu i koji je sledeći; predmeti i smerovi za izbor (15.12.2026) |
+| `PUT /v1/admin/pokusaji/:id/ocena` | admin: `{poeni, ocena, komentar, pitanja: [{pitanje, poeni, komentar}]}` (15.12.2026) |
 | `GET /v1/admin/testovi?sajt=`, `GET /v1/admin/statistika?test=&sajt=` | admin: katalog testova (sa sajtom); tačnost po pitanju (11.12.2026: filter `sajt`) |
 | `GET /v1/admin/pregled?sajt=&oblast=&nadimak=&od=&do=` | admin: učenici, teme i ćelije učenik × tema (broj odgovora i tačnih) za pregled „Učenici i teme“; uz `/pokusaji` i filter `oblast` (11.12.2026, migracija 005) |
 

@@ -13,7 +13,8 @@ import { napraviBazu } from '../src/baza.js';
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FOLDER = path.join(KOREN, 'backup');
-const TABELE = ['schema_migrations', 'korisnici', 'testovi', 'pokusaji', 'odgovori', 'grupe', 'clanstva'];   // sesije se ne čuvaju
+// 15.12.2026 – dodato sadrzaji (pitanja i odgovori učenika, migracija 006); ranije bez te tabele
+const TABELE = ['schema_migrations', 'korisnici', 'testovi', 'pokusaji', 'odgovori', 'sadrzaji', 'grupe', 'clanstva'];   // sesije se ne čuvaju
 const DANA = 30;
 
 // 12.12.2026 – brisanje kopija starijih od 30 dana (po datumu izmene fajla)
@@ -41,6 +42,9 @@ const baza = napraviBazu(process.env.DATABASE_URL);
 try {
   const kopija = { napravljena: new Date().toISOString(), tabele: {} };
   for (const t of TABELE) {
+    // 15.12.2026 – kopija pre objave nove verzije: tabela iz nove migracije još ne postoji, pa se preskače
+    const { rows: [ima] } = await baza.query('SELECT to_regclass($1) IS NOT NULL AS postoji', [t]);
+    if (!ima.postoji) { console.log(`${t}: još ne postoji, preskočeno`); continue; }
     const { rows } = await baza.query(`SELECT * FROM ${t}`);
     kopija.tabele[t] = rows;
     console.log(`${t}: ${rows.length}`);

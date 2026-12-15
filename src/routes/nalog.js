@@ -8,6 +8,8 @@ import {
   napraviSesiju, obrisiSesiju, obrisiSesijeKorisnika, obrisiIsteklo, postaviKolacic, obrisiKolacic
 } from '../sesije.js';
 import { traziPrijavu } from '../zastita.js';
+// 15.12.2026 – pristanak na čuvanje teksta odgovora (POST /saglasnost) i novi podaci u /moji-podaci (migracija 006)
+import { KOLONE_STANJA, saOznakom } from '../sadrzaj.js';
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 
@@ -37,7 +39,7 @@ export function nalog({ baza, podesavanja }) {
 
   r.post('/registracija', ogranicenjeRegistracije, async (req, res, dalje) => {
     try {
-      const { nadimak, lozinka, prihvatam } = req.body || {};
+      const { nadimak, lozinka, prihvatam, saglasan_odgovori } = req.body || {};
       const g1 = proveriNadimak(nadimak);
       if (g1) return lose(res, 400, 'los_nadimak', g1);
       const g2 = proveriLozinkuPravila(lozinka, nadimak);
@@ -49,9 +51,9 @@ export function nalog({ baza, podesavanja }) {
       let korisnik;
       try {
         const { rows } = await baza.query(
-          `INSERT INTO korisnici (nadimak, lozinka_hes, prihvatio_pravila, poslednja_prijava)
-           VALUES ($1, $2, now(), now()) RETURNING id, nadimak, uloga`,
-          [nadimak.trim(), hes]
+          `INSERT INTO korisnici (nadimak, lozinka_hes, prihvatio_pravila, poslednja_prijava, saglasan_odgovori)
+           VALUES ($1, $2, now(), now(), CASE WHEN $3::boolean THEN now() END) RETURNING id, nadimak, uloga`,
+          [nadimak.trim(), hes, saglasan_odgovori === true]   // 15.12.2026 – samo sajt čija politika to već opisuje šalje ovo polje
         );
         korisnik = rows[0];
       } catch (g) {
@@ -96,7 +98,8 @@ export function nalog({ baza, podesavanja }) {
   r.get('/ja', (req, res) => {
     if (!req.korisnik) return res.json({ korisnik: null });
     const { id, nadimak, uloga } = req.korisnik;
-    res.json({ korisnik: { id, nadimak, uloga } });
+    // 15.12.2026 – i da li je dozvolio čuvanje teksta odgovora (sajt po tome zna da li da traži dozvolu)
+    res.json({ korisnik: { id, nadimak, uloga }, saglasan_odgovori: !!req.korisnik.saglasan_odgovori });
   });
 
   r.post('/lozinka', traziPrijavu, async (req, res, dalje) => {
@@ -114,21 +117,54 @@ export function nalog({ baza, podesavanja }) {
     } catch (g) { dalje(g); }
   });
 
+  // 15.12.2026 – pristanak na čuvanje teksta odgovora: { odgovori: true | false }.
+  // Povlačenje briše tekst odgovora iz svih testova koji nisu poslati nastavniku; poslati ostaju dok postoji nalog.
+  r.post('/saglasnost', traziPrijavu, async (req, res, dalje) => {
+    try {
+      const da = req.body?.odgovori;
+      if (typeof da !== 'boolean') return lose(res, 400, 'nepotpuno', 'Nedostaje izbor.');
+      await baza.uTransakciji(async (q) => {
+        await q('UPDATE korisnici SET saglasan_odgovori = CASE WHEN $2::boolean THEN coalesce(saglasan_odgovori, now()) END WHERE id = $1', [req.korisnik.id, da]);
+        if (!da) {
+          await q(`DELETE FROM sadrzaji WHERE pokusaj_id IN (
+                     SELECT id FROM pokusaji WHERE korisnik_id = $1 AND poslato IS NULL AND ocenjeno IS NULL)`, [req.korisnik.id]);
+        }
+      });
+      res.json({ ok: true, odgovori: da });
+    } catch (g) { dalje(g); }
+  });
+
   // pravo na uvid: sve što servis čuva o korisniku (bez heša lozinke)
   r.get('/moji-podaci', traziPrijavu, async (req, res, dalje) => {
     try {
       const { rows: [k] } = await baza.query(
-        'SELECT nadimak, uloga, kreiran, poslednja_prijava, prihvatio_pravila FROM korisnici WHERE id = $1',
+        'SELECT nadimak, uloga, kreiran, poslednja_prijava, prihvatio_pravila, saglasan_odgovori FROM korisnici WHERE id = $1',
         [req.korisnik.id]
       );
       const { rows: pokusaji } = await baza.query(
         // 11.12.2026 – i sajt testa (nalog je zajednički za tri sajta)
-        `SELECT t.sajt, t.oznaka AS test, t.naslov, t.jezik, p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
+        // 15.12.2026 – i ID, predmet, smer, stanje i ocena nastavnika
+        `SELECT p.id, t.sajt, t.oznaka AS test, t.naslov, t.jezik, p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena, ${KOLONE_STANJA}
            FROM pokusaji p JOIN testovi t ON t.id = p.test_id
           WHERE p.korisnik_id = $1 ORDER BY p.zavrseno DESC`,
         [req.korisnik.id]
       );
-      res.json({ korisnik: k, pokusaji });
+      // 15.12.2026 – ?kratko=1 (spisak na strani Moj nalog) bez sadržaja; bez toga ide sve: odgovori po pitanju, komentari i snimak
+      let puni = pokusaji.map(saOznakom);
+      if (req.query.kratko !== '1' && puni.length) {
+        const { rows: odgovori } = await baza.query(
+          `SELECT o.pokusaj_id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka, o.nastavnik_poeni, o.nastavnik_komentar
+             FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id WHERE p.korisnik_id = $1 ORDER BY o.pokusaj_id, o.pitanje`,
+          [req.korisnik.id]
+        );
+        const { rows: snimci } = await baza.query(
+          'SELECT s.pokusaj_id, s.pitanja FROM sadrzaji s JOIN pokusaji p ON p.id = s.pokusaj_id WHERE p.korisnik_id = $1', [req.korisnik.id]);
+        const poPokusaju = new Map(puni.map((p) => [String(p.id), []]));
+        for (const { pokusaj_id, ...o } of odgovori) poPokusaju.get(String(pokusaj_id))?.push(o);
+        const snimak = new Map(snimci.map((s) => [String(s.pokusaj_id), s.pitanja]));
+        puni = puni.map((p) => ({ ...p, odgovori: poPokusaju.get(String(p.id)), sadrzaj: snimak.get(String(p.id)) || null }));
+      }
+      res.json({ korisnik: k, pokusaji: puni });
     } catch (g) { dalje(g); }
   });
 

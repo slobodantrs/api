@@ -140,7 +140,8 @@ test('admin: katalog testova, statistika po pitanju, CSV za Excel', async () => 
   assert.equal(csv.status, 200);
   assert.match(csv.headers['content-type'], /text\/csv/);
   const redovi = csv.text.replace(/^﻿/, '').trim().split('\r\n');
-  assert.equal(redovi[0], 'id;nadimak;sajt;test;naslov;jezik;zavrseno;trajanje_s;poeni;max_poeni;procenat;ocena');   // 11.12.2026 – kolona sajt
+  // 15.12.2026 – nove kolone (migracija 006) su na kraju; ranije se red završavao sa „ocena“
+  assert.equal(redovi[0], 'id;nadimak;sajt;test;naslov;jezik;zavrseno;trajanje_s;poeni;max_poeni;procenat;ocena;broj;predmet;smer;stanje;poslato;ocenjeno;nastavnik_poeni;nastavnik_ocena;nastavnik_komentar');   // 11.12.2026 – kolona sajt
   assert.equal(redovi.length, 3);
   assert.match(redovi[1], /;Ucenik_A;svetprogramiranja;python_osnove_test;/);
 });

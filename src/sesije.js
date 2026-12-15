@@ -21,7 +21,7 @@ export async function napraviSesiju(baza, korisnikId) {
 export async function korisnikZaToken(baza, token) {
   if (!token || token.length > 100) return null;
   const { rows } = await baza.query(
-    `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren
+    `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori
        FROM sesije s JOIN korisnici k ON k.id = s.korisnik_id
       WHERE s.token_hes = $1 AND s.istice > now()`,
     [hes(token)]

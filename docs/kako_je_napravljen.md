@@ -240,3 +240,72 @@ Na sajtovima: tehnikavozila – `public/js/nalog.js`, `public/js/rezultatTesta.j
 - `src/routes/rezultati.js` – prima `oblast` i `teme`; `ON CONFLICT` čuva postojeću vrednost ako nova nije poslata.
 - `src/routes/admin.js` – ruta `GET /pregled` (tri upita: korisnici, ćelije učenik × tema, a kolone se slažu iz ćelija), filter `oblast`, polje `oblast` u `/pokusaji` i `/testovi`.
 - `test/pregled.test.js` – 7 testova (upis oblasti, pregled, filteri, pitanja bez teme).
+
+# Slanje testa i ocenjivanje (15.12.2026)
+
+Učenik šalje test nastavniku i otvara svoje odgovore sa svog naloga; admin pregleda odgovore i ocenjuje. Prvi sajt koji ovo koristi je tehnikavozila.com. Stari zahtevi (svetprogramiranja) rade bez izmene.
+
+## 32. `migrations/006_slanje_i_ocenjivanje.sql`
+**Zašto prvo:** rute ne mogu da čuvaju ono za šta baza nema mesto. Migracija samo dodaje.
+- `testovi.predmet`, `testovi.smer` – osobine testa; `pokusaji.smer` – izbor učenika kada test nema svoj smer.
+- `pokusaji.poslato`, `ocenjeno`, `ocenio_id`, `nastavnik_poeni`, `nastavnik_ocena`, `nastavnik_komentar`. Stanje se izvodi iz datuma (nema posebne kolone koja bi mogla da im protivreči). Automatska ocena se ne menja.
+- `pokusaji.kljuc` – oznaka jedne izrade, jedinstvena po korisniku: ponovljen zahtev ne pravi dupli zapis.
+- `odgovori.ceka` – opisni odgovor koji učenik nije procenio; `odgovori.nastavnik_poeni`, `nastavnik_komentar`.
+- Tabela `sadrzaji` – snimak pitanja i odgovora (jsonb). Odvojena je da spiskovi i statistika ne čitaju velike tekstove. Briše se sa pokušajem i nalogom.
+- `korisnici.saglasan_odgovori` – pristanak na čuvanje teksta odgovora.
+
+## 33. `src/sadrzaj.js`
+- `procitajSadrzaj` prepisuje samo poznata polja, skraćena na najveću dužinu (`GRANICE`: odgovor 2000 znakova, ceo snimak 40 KB). Ako snimak nije ispravan, rezultat se ipak čuva, bez njega.
+- `oznakaPokusaja` / `brojIzOznake` – ID `TV-000123`, `SP-000123`, `SIM-000123`. Broj je ID pokušaja, pa je jedinstven za sva tri sajta.
+
+## 34. `src/routes/rezultati.js`
+- `POST /` prima i `predmet`, `smer`, `kljuc`, `sadrzaj`, `odgovori[].ceka` (ništa nije obavezno); vraća i `broj`, `odgovori_sacuvani`, `treba_saglasnost`.
+- `GET /:id` – samo svoj test; tuđi i nepostojeći daju isti odgovor (404).
+- `POST /:id/posalji` – jednom; ponovljen zahtev vraća isto stanje; ocenjen test daje 409.
+
+## 35. `src/routes/nalog.js`, `src/sesije.js`
+- Registracija prima `saglasan_odgovori`; `/ja` vraća pristanak; `POST /saglasnost` ga daje ili povlači (povlačenje briše tekst neposlatih testova).
+- `/moji-podaci` vraća i odgovore i ocene; `?kratko=1` bez teksta odgovora (za spisak na strani).
+
+## 36. `src/routes/admin.js`
+- Filteri `predmet`, `smer` (`-` = bez smera), `stanje` (`sacuvan`, `ceka`, `ocenjen`), `id`; `GET /ceka`, `GET /filteri`, `PUT /pokusaji/:id/ocena`.
+- Statistika i pregled po temama koriste ocenu nastavnika kada postoji, a neprocenjene opisne odgovore preskaču.
+- CSV: nove kolone su na kraju; tekst koji počinje kao formula (`=`, `+`, `-`, `@`) ne izvršava se u Excelu.
+
+## 37. `src/app.js` – dnevnik
+Greška se beleži bez teksta poruke baze, jer bi poruka mogla da sadrži deo odgovora učenika.
+
+## 38. `test/slanje.test.js`
+15 testova: migracija na postojećim podacima, stari oblik zahteva, pristanak, granice snimka, prava, slanje, filteri, ocenjivanje, statistika, CSV, brisanje, dnevnik.
+
+Uz to: `scripts/backup.js` kopira i tabelu `sadrzaji` (tabelu koja još ne postoji preskače, pa kopija može da se napravi i pre objave).
+
+| # | Fajl | Zašto tada |
+|---|---|---|
+| 32 | `migrations/006_...sql` | mesto u bazi |
+| 33 | `src/sadrzaj.js` | provera unosa pre upisa, zajednička za sve rute |
+| 34 | `src/routes/rezultati.js` | učenik čuva, otvara i šalje |
+| 35 | `src/routes/nalog.js` | pristanak i „moji podaci“ |
+| 36 | `src/routes/admin.js` | admin pregleda i ocenjuje |
+| 37 | `src/app.js` | odgovori ne idu u dnevnik |
+| 38 | `test/slanje.test.js` | provera pre commit-a |
+
+**Poznato ograničenje:** tačnost, samoprocenu i „tačan odgovor“ u snimku šalje pregledač učenika. Servis ne zna pitanja, pa to ne može da proveri. Naziv, predmet i smer testa u katalogu su iz poslednjeg poslatog rezultata.
+
+## Kako ovo preneti na svetprogramiranja i simulacije
+Servis se **ne menja**: rute, baza i oznake (`SP-`, `SIM-`) su zajedničke. Uzor za sve fajlove je `C:\websites\motorna_vozila`. Dok se prenos ne uradi, stari sajt radi kao i do sada.
+
+1. **Politika privatnosti prvo** – preuzeti tekst iz `docs/politika_privatnosti_nacrt.md` (delovi sa oznakom *(15.12.2026)*, srpski i engleski).
+2. **Mapa testova** – prekopirati `public/js/testoviPredmeti.js` i uneti svoje testove. Ključ je oznaka testa (`data-test` ili adresa strane; dozvoljeni su mala slova, cifre i `_`).
+3. **Skripta testa** (svetprogramiranja: `public/js/testOblast.js`, funkcija `podaciZaServis`) – uz postojeća polja dodati:
+   - `predmet`, `smer` iz mape i `kljuc` (novi za svaku izradu, posle „Počni ponovo“ opet nov);
+   - `sadrzaj`: za svako pitanje `{ pitanje, tip, tekst, objasnjenje }` i, za `jedan` / `vise`, `ponudjeno`, `izabrano`, `tacno` (redni brojevi od 0), a za `dopuni` / `opisno`, `odgovor`, `tacan`;
+   - višeredni program u tekstu pitanja slati kao običan tekst sa novim redovima, najviše 600 znakova (duže se skraćuje; granica je u `src/sadrzaj.js`).
+4. **Posle čuvanja** – dugme „Pošalji test“, potvrda i pitanje za dozvolu: preuzeti `dodajSlanje`, `potvrdiSlanje`, `posaljiPokusaj` i `dozvoliISacuvaj` iz `public/js/rezultatTesta.js`.
+5. **Registracija** – polje za dozvolu (`saglasan_odgovori: true`) na `/prijava` i `/login`.
+6. **Moj nalog** – preuzeti `public/js/pregledTesta.js`, deo „Moji testovi“ iz `nalog.js` i stilove `.tv-*` iz `main.css`; spisak tražiti sa `?kratko=1`. Za `/my_account` prevesti tekstove.
+7. **Admin panel** – dodati filtere predmet, smer, stanje i ID, kolone i otvaranje testa po uzoru na `public/js/adminTestovi.js`. Učitati `testoviPredmeti.js` i `pregledTesta.js` pre njega.
+8. **Simulacije** – prvo proveriti da li sajt uopšte ima prijavu i čuvanje rezultata; bez toga nema šta da se šalje. Servis ga već prepoznaje po zaglavlju Origin.
+9. **Provera** – `npm run dev:memorija`, pa ceo tok: test bez prijave, registracija, slanje, ocena, pregled ocene; u odgovor upisati `<b>x</b>` i videti da ostaje običan tekst.
+
+Admin već sada na oba panela vidi rezultate sa svih sajtova, pa testovi sa svetprogramiranja mogu da se ocene i na `tehnikavozila.com/admin_testovi` (filter „Sajt“).

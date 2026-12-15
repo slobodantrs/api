@@ -59,7 +59,10 @@ export function napraviAplikaciju({ podesavanja, baza = null, log = console }) {
   app.use((err, req, res, dalje) => {
     if (err.type === 'entity.parse.failed') return res.status(400).json({ greska: 'los_json', poruka: 'Neispravan JSON.' });
     if (err.type === 'entity.too.large') return res.status(413).json({ greska: 'preveliko', poruka: 'Zahtev je prevelik.' });
-    log.error(err);
+    // 15.12.2026 – ranije: log.error(err); greška baze u poljima detail i where može da sadrži odgovore učenika,
+    // pa se u dnevnik upisuju samo vrsta, kod i mesto greške u kodu (bez teksta poruke)
+    log.error(`Greška: ${err.name || 'Error'}${err.code ? ' ' + err.code : ''}${err.constraint ? ' (' + err.constraint + ')' : ''}`,
+      String(err.stack || '').split('\n').filter((red) => /^\s+at /.test(red)).slice(0, 8).join('\n'));
     res.status(500).json({ greska: 'greska_servera', poruka: 'Greška na serveru.' });
   });
 

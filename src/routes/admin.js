@@ -9,6 +9,9 @@ import { obrisiSesijeKorisnika } from '../sesije.js';
 import { traziUlogu } from '../zastita.js';
 // 11.12.2026 – filter po sajtu (svetprogramiranja, tehnikavozila, simulacije)
 import { SAJTOVI } from './rezultati.js';
+// 15.12.2026 – predmet, smer, stanje, ID testa, otvaranje odgovora i ocenjivanje (migracija 006):
+// GET /ceka (koliko testova čeka ocenu i koji je sledeći), GET /filteri, PUT /pokusaji/:id/ocena
+import { KOLONE_STANJA, UPIT_ODGOVORA, brojIzOznake, saOznakom, tekst, ucitajSnimak } from '../sadrzaj.js';
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 
@@ -32,6 +35,20 @@ function filteriPokusaja(upit) {
   if (SAJTOVI.includes(upit.sajt)) dodaj('t.sajt = ?', upit.sajt);
   // 11.12.2026 – oblast (tačan naziv; stari testovi bez oblasti imaju naslov testa kao oblast)
   if (typeof upit.oblast === 'string' && upit.oblast.trim()) dodaj('coalesce(t.oblast, t.naslov) = ?', upit.oblast.trim().slice(0, 200));
+  // 15.12.2026 – predmet i smer (tačan naziv; '-' = bez predmeta / svi smerovi), stanje i ID testa
+  const naziv = (v) => (typeof v === 'string' ? v.trim().slice(0, 100) : '');
+  if (naziv(upit.predmet) === '-') uslovi.push('t.predmet IS NULL');
+  else if (naziv(upit.predmet)) dodaj('t.predmet = ?', naziv(upit.predmet));
+  if (naziv(upit.smer) === '-') uslovi.push('coalesce(t.smer, p.smer) IS NULL');
+  else if (naziv(upit.smer)) dodaj('coalesce(t.smer, p.smer) = ?', naziv(upit.smer));
+  if (upit.stanje === 'ceka') uslovi.push('p.poslato IS NOT NULL AND p.ocenjeno IS NULL');
+  if (upit.stanje === 'ocenjen') uslovi.push('p.ocenjeno IS NOT NULL');
+  if (upit.stanje === 'sacuvan') uslovi.push('p.poslato IS NULL AND p.ocenjeno IS NULL');
+  if (typeof upit.id === 'string' && upit.id.trim()) {
+    const broj = brojIzOznake(upit.id);
+    if (broj) dodaj('p.id = ?', broj);
+    else uslovi.push('false');   // neispravan ID: prazan spisak, a ne svi testovi
+  }
   if (DATUM.test(upit.od || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date >= ?::date", upit.od);
   if (DATUM.test(upit.do || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date <= ?::date", upit.do);
   return { gde: uslovi.length ? 'WHERE ' + uslovi.join(' AND ') : '', vrednosti };
@@ -40,7 +57,7 @@ function filteriPokusaja(upit) {
 const UPIT_POKUSAJA = `
   SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.sajt, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
          coalesce(t.oblast, t.naslov) AS oblast,
-         p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena
+         p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena, ${KOLONE_STANJA}
     FROM pokusaji p
     JOIN testovi t ON t.id = p.test_id
     LEFT JOIN korisnici k ON k.id = p.korisnik_id`;
@@ -48,9 +65,18 @@ const UPIT_POKUSAJA = `
 // CSV za Excel: ; kao razdvajač (srpska podešavanja), BOM da bi se č ć ž š đ videli ispravno
 function csvPolje(v) {
   if (v === null || v === undefined) return '';
-  const s = v instanceof Date ? v.toISOString() : String(v);
+  let s = v instanceof Date ? v.toISOString() : String(v);
+  // 15.12.2026 – tekst koji počinje znakom formule Excel bi izvršio; apostrof ga ostavlja kao tekst
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
+
+// 15.12.2026 – u statistici po pitanju važi nastavnikova ocena (bar pola poena = tačno); opisni odgovor koji
+// učenik nije procenio ne računa se dok ga nastavnik ne oceni
+const TACNO = '(CASE WHEN o.nastavnik_poeni IS NULL THEN o.tacno ELSE o.nastavnik_poeni * 2 >= o.poeni END)';
+const PROCENJENO = '(NOT o.ceka OR o.nastavnik_poeni IS NOT NULL)';
+// konačan rezultat: nastavnikova ocena ako postoji, inače automatska
+const PROCENAT = '(CASE WHEN p.nastavnik_poeni IS NULL THEN p.procenat ELSE 100 * p.nastavnik_poeni / p.max_poeni END)';
 
 export function admin({ baza }) {
   const r = Router();
@@ -64,8 +90,9 @@ export function admin({ baza }) {
       const { rows } = await baza.query(
         // 11.12.2026 – i oblast (stari testovi bez oblasti: naslov testa)
         `SELECT t.id, t.sajt, t.oznaka, t.verzija, t.jezik, t.naslov, t.broj_pitanja, coalesce(t.oblast, t.naslov) AS oblast,
+                t.predmet, t.smer,
                 count(p.id)::int AS broj_pokusaja,
-                round(avg(p.procenat), 1)::float AS prosek_procenat,
+                round(avg(${PROCENAT}), 1)::float AS prosek_procenat,
                 max(p.zavrseno) AS poslednji
            FROM testovi t LEFT JOIN pokusaji p ON p.test_id = t.id
           WHERE $1 = '' OR t.sajt = $1
@@ -89,7 +116,7 @@ export function admin({ baza }) {
         `${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 200 OFFSET ${(strana - 1) * 200}`,
         vrednosti
       );
-      res.json({ ukupno, strana, po_strani: 200, pokusaji: rows });
+      res.json({ ukupno, strana, po_strani: 200, pokusaji: rows.map(saOznakom) });
     } catch (g) { dalje(g); }
   });
 
@@ -98,8 +125,10 @@ export function admin({ baza }) {
       const { gde, vrednosti } = filteriPokusaja(req.query);
       const { rows } = await baza.query(`${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 50000`, vrednosti);
       // 11.12.2026 – dodata kolona sajt
-      const kolone = ['id', 'nadimak', 'sajt', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena'];
-      const tekst = '\uFEFF' + [kolone.join(';'), ...rows.map((red) => kolone.map((k) => csvPolje(red[k])).join(';'))].join('\r\n') + '\r\n';
+      const kolone = ['id', 'nadimak', 'sajt', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena',
+        // 15.12.2026 – nove kolone su na kraju, da se postojeće ne pomeraju
+        'broj', 'predmet', 'smer', 'stanje', 'poslato', 'ocenjeno', 'nastavnik_poeni', 'nastavnik_ocena', 'nastavnik_komentar'];
+      const tekst = '\uFEFF' + [kolone.join(';'), ...rows.map(saOznakom).map((red) => kolone.map((k) => csvPolje(red[k])).join(';'))].join('\r\n') + '\r\n';
       res.set('Content-Type', 'text/csv; charset=utf-8');
       res.set('Content-Disposition', 'attachment; filename="pokusaji.csv"');
       res.send(tekst);
@@ -113,9 +142,74 @@ export function admin({ baza }) {
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj pokušaja.');
       const { rows: [pokusaj] } = await baza.query(`${UPIT_POKUSAJA} WHERE p.id = $1`, [id]);
       if (!pokusaj) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');
-      const { rows: odgovori } = await baza.query(
-        'SELECT pitanje, tema, tacno, poeni FROM odgovori WHERE pokusaj_id = $1 ORDER BY pitanje', [id]);
-      res.json({ pokusaj, odgovori });
+      // 15.12.2026 – i stanje procene, ocena nastavnika po pitanju i snimak odgovora (null kad ga nema)
+      const { rows: odgovori } = await baza.query(UPIT_ODGOVORA, [id]);
+      res.json({ pokusaj: saOznakom(pokusaj), odgovori, sadrzaj: await ucitajSnimak(baza, id) });
+    } catch (g) { dalje(g); }
+  });
+
+  // 15.12.2026 – koliko testova čeka ocenu (isti filteri kao /pokusaji) i koji je na redu – prvi poslat; ?osim= preskače otvoreni
+  r.get('/ceka', async (req, res, dalje) => {
+    try {
+      const { gde, vrednosti } = filteriPokusaja({ ...req.query, stanje: 'ceka' });
+      const izvor = 'FROM pokusaji p JOIN testovi t ON t.id = p.test_id LEFT JOIN korisnici k ON k.id = p.korisnik_id';
+      const { rows: [{ ukupno }] } = await baza.query(`SELECT count(*)::int AS ukupno ${izvor} ${gde}`, vrednosti);
+      const { rows: [s] } = await baza.query(
+        `SELECT p.id ${izvor} ${gde} AND p.id <> $${vrednosti.length + 1} ORDER BY p.poslato, p.id LIMIT 1`,
+        [...vrednosti, brojIzOznake(req.query.osim) || 0]
+      );
+      res.json({ ukupno, sledeci: s ? s.id : null });
+    } catch (g) { dalje(g); }
+  });
+
+  // 15.12.2026 – predmeti i smerovi koji postoje u bazi, za izbor u filterima
+  r.get('/filteri', async (req, res, dalje) => {
+    try {
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : '';
+      const { rows: p } = await baza.query(
+        "SELECT DISTINCT predmet FROM testovi WHERE predmet IS NOT NULL AND ($1 = '' OR sajt = $1) ORDER BY predmet", [sajt]);
+      const { rows: s } = await baza.query(
+        `SELECT DISTINCT coalesce(t.smer, p.smer) AS smer FROM testovi t LEFT JOIN pokusaji p ON p.test_id = t.id
+          WHERE coalesce(t.smer, p.smer) IS NOT NULL AND ($1 = '' OR t.sajt = $1) ORDER BY 1`, [sajt]);
+      res.json({ predmeti: p.map((x) => x.predmet), smerovi: s.map((x) => x.smer) });
+    } catch (g) { dalje(g); }
+  });
+
+  // 15.12.2026 – ocena nastavnika (nova ili izmenjena): { poeni, ocena, komentar, pitanja: [{ pitanje, poeni, komentar }] }.
+  // Automatska ocena se ne menja. Zbir ne mora da bude jednak zbiru po pitanjima – nastavnik sme da ga promeni.
+  r.put('/pokusaji/:id/ocena', async (req, res, dalje) => {
+    try {
+      const id = idIzPutanje(req);
+      if (!id) return lose(res, 400, 'los_id', 'Neispravan broj pokušaja.');
+      const { rows: [p] } = await baza.query('SELECT id, max_poeni FROM pokusaji WHERE id = $1', [id]);
+      if (!p) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');
+      const b = req.body || {};
+      const uGranicama = (x, najvise) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= Number(najvise);
+      if (!uGranicama(b.poeni, p.max_poeni)) return lose(res, 400, 'losi_poeni', `Poeni moraju biti od 0 do ${Number(p.max_poeni)}.`);
+      if (!Number.isInteger(b.ocena) || b.ocena < 1 || b.ocena > 5) return lose(res, 400, 'losa_ocena', 'Ocena mora biti od 1 do 5.');
+      const { rows: odgovori } = await baza.query('SELECT pitanje, poeni FROM odgovori WHERE pokusaj_id = $1', [id]);
+      const najvise = new Map(odgovori.map((o) => [o.pitanje, o.poeni]));
+      const pitanja = b.pitanja === undefined ? [] : b.pitanja;
+      if (!Array.isArray(pitanja)) return lose(res, 400, 'losa_pitanja', 'Neispravan spisak pitanja.');
+      for (const x of pitanja) {
+        if (!x || !najvise.has(x.pitanje) || !uGranicama(x.poeni, najvise.get(x.pitanje))) {
+          return lose(res, 400, 'losa_pitanja', 'Neispravni poeni za pitanje.');
+        }
+        najvise.delete(x.pitanje);   // isto pitanje samo jednom
+      }
+      await baza.uTransakciji(async (q) => {
+        await q(
+          `UPDATE pokusaji SET nastavnik_poeni = $2, nastavnik_ocena = $3, nastavnik_komentar = $4, ocenjeno = now(), ocenio_id = $5
+            WHERE id = $1`,
+          [id, b.poeni, b.ocena, tekst(b.komentar, 1000) || null, req.korisnik.id]
+        );
+        for (const x of pitanja) {
+          await q('UPDATE odgovori SET nastavnik_poeni = $3, nastavnik_komentar = $4 WHERE pokusaj_id = $1 AND pitanje = $2',
+            [id, x.pitanje, x.poeni, tekst(x.komentar, 500) || null]);
+        }
+      });
+      const { rows: [posle] } = await baza.query(`${UPIT_POKUSAJA} WHERE p.id = $1`, [id]);
+      res.json({ pokusaj: saOznakom(posle) });
     } catch (g) { dalje(g); }
   });
 
@@ -128,10 +222,10 @@ export function admin({ baza }) {
       if (!test) return lose(res, 400, 'nema_testa', 'Izaberi test.');
       const { rows } = await baza.query(
         `SELECT o.pitanje, max(o.tema) AS tema, count(*)::int AS odgovora,
-                sum(CASE WHEN o.tacno THEN 1 ELSE 0 END)::int AS tacnih,
-                round(100.0 * sum(CASE WHEN o.tacno THEN 1 ELSE 0 END) / count(*), 1)::float AS procenat_tacnih
+                sum(CASE WHEN ${TACNO} THEN 1 ELSE 0 END)::int AS tacnih,
+                round(100.0 * sum(CASE WHEN ${TACNO} THEN 1 ELSE 0 END) / count(*), 1)::float AS procenat_tacnih
            FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
-          WHERE t.oznaka = $1 AND ($2 = '' OR t.sajt = $2)
+          WHERE t.oznaka = $1 AND ($2 = '' OR t.sajt = $2) AND ${PROCENJENO}
           GROUP BY o.pitanje ORDER BY o.pitanje`,
         [test, sajt]
       );
@@ -150,8 +244,8 @@ export function admin({ baza }) {
       const izvor = `FROM pokusaji p JOIN testovi t ON t.id = p.test_id JOIN korisnici k ON k.id = p.korisnik_id ${gde}`;
       const { rows: korisnici } = await baza.query(
         `SELECT k.id, k.nadimak, count(p.id)::int AS broj_pokusaja,
-                round(avg(p.ocena), 2)::float AS prosek_ocena,
-                round(avg(p.procenat), 1)::float AS prosek_procenat,
+                round(avg(coalesce(p.nastavnik_ocena, p.ocena)), 2)::float AS prosek_ocena,
+                round(avg(${PROCENAT}), 1)::float AS prosek_procenat,
                 max(p.zavrseno) AS poslednji,
                 array_agg(DISTINCT coalesce(t.oblast, t.naslov)) AS oblasti
            ${izvor}
@@ -165,10 +259,10 @@ export function admin({ baza }) {
         `SELECT p.korisnik_id, coalesce(t.oblast, t.naslov) AS oblast, coalesce(o.tema, '') AS tema,
                 CASE WHEN o.tema IS NULL THEN 'ceo test' ELSE max(t.teme ->> o.tema) END AS naziv,
                 count(*)::int AS ukupno,
-                sum(CASE WHEN o.tacno THEN 1 ELSE 0 END)::int AS tacnih
+                sum(CASE WHEN ${TACNO} THEN 1 ELSE 0 END)::int AS tacnih
            FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
            JOIN korisnici k ON k.id = p.korisnik_id
-           ${gde}
+           ${gde ? gde + ' AND ' : 'WHERE '}${PROCENJENO}
           GROUP BY p.korisnik_id, coalesce(t.oblast, t.naslov), o.tema`,
         vrednosti
       );

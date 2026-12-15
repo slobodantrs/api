@@ -4,6 +4,11 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { traziPrijavu } from '../zastita.js';
+// 15.12.2026 – snimak odgovora, slanje nastavniku i pregled sopstvenog testa (migracija 006):
+// GET /v1/rezultati/:id (samo svoj), POST /v1/rezultati/:id/posalji; POST / prima i predmet, smer, kljuc, sadrzaj, odgovori[].ceka
+import {
+  GRANICE, KOLONE_STANJA, UPIT_ODGOVORA, oznakaPokusaja, procitajSadrzaj, saOznakom, tekst, ucitajSnimak
+} from '../sadrzaj.js';
 
 const lose = (res, greska, poruka) => res.status(400).json({ greska, poruka });
 
@@ -45,6 +50,22 @@ export function izracunajOcenu(procenat, skala) {
   return ocena;
 }
 
+// 15.12.2026 – oznaka jedne izrade (pravi je pregledač)
+const KLJUC = /^[A-Za-z0-9-]{8,64}$/;
+
+// 15.12.2026 – upis snimka; za stare neposlate testove tekst odgovora se briše (ostaju poeni), da baza ne raste bez kraja
+async function upisiSnimak(q, korisnikId, pokusajId, pitanja) {
+  await q('INSERT INTO sadrzaji (pokusaj_id, pitanja) VALUES ($1, $2::jsonb) ON CONFLICT (pokusaj_id) DO NOTHING',
+    [pokusajId, JSON.stringify(pitanja)]);
+  await q(
+    `DELETE FROM sadrzaji WHERE pokusaj_id IN (
+       SELECT p.id FROM pokusaji p JOIN sadrzaji s ON s.pokusaj_id = p.id
+        WHERE p.korisnik_id = $1 AND p.poslato IS NULL AND p.ocenjeno IS NULL
+        ORDER BY p.id DESC OFFSET ${GRANICE.neposlatih})`,
+    [korisnikId]
+  );
+}
+
 const broj = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : NaN);
 
 export function rezultati({ baza }) {
@@ -79,6 +100,10 @@ export function rezultati({ baza }) {
         if (parovi.length) teme = JSON.stringify(Object.fromEntries(parovi));
       }
       const odgovori = Array.isArray(b.odgovori) ? b.odgovori : [];
+      // 15.12.2026 – predmet i smer testa (nisu obavezni) i oznaka izrade
+      const predmet = tekst(b.predmet, 100) || null;
+      const smer = tekst(b.smer, 100) || null;
+      const kljuc = typeof b.kljuc === 'string' && KLJUC.test(b.kljuc) ? b.kljuc : null;
       if (!odgovori.length || odgovori.length > 200) return lose(res, 'losi_odgovori', 'Nema odgovora ili ih je previše.');
 
       // svaki odgovor: redni broj pitanja (bez ponavljanja), tema, tačno/netačno, poeni
@@ -91,8 +116,15 @@ export function rezultati({ baza }) {
           return lose(res, 'losi_odgovori', 'Neispravan odgovor u rezultatu.');
         }
         vidjeno.add(pitanje);
-        redovi.push({ pitanje, tema: typeof o.tema === 'string' ? o.tema.slice(0, 60) : null, tacno: o.tacno, poeni: poeniO });
+        // 15.12.2026 – ceka: opisni odgovor koji učenik nije procenio (računa se kao 0 dok ga nastavnik ne oceni)
+        const ceka = o.ceka === true;
+        redovi.push({ pitanje, tema: typeof o.tema === 'string' ? o.tema.slice(0, 60) : null, tacno: o.tacno && !ceka, poeni: poeniO, ceka });
       }
+
+      // 15.12.2026 – snimak se čuva samo uz pristanak učenika; bez njega (ili kad je prevelik) čuva se rezultat kao i do sada
+      const snimak = b.sadrzaj === undefined ? { razlog: 'nema' } : procitajSadrzaj(b.sadrzaj, vidjeno);
+      const saglasan = !!req.korisnik.saglasan_odgovori;
+      const pitanja = saglasan ? snimak.pitanja : null;
 
       const maxPoeni = broj(b.max_poeni);
       if (!(maxPoeni > 0 && maxPoeni <= 10000)) return lose(res, 'losi_poeni', 'Neispravan broj poena.');
@@ -105,29 +137,102 @@ export function rezultati({ baza }) {
       const trajanje = Number.isInteger(b.trajanje_s) && b.trajanje_s >= 0 && b.trajanje_s <= 7 * 24 * 3600 ? b.trajanje_s : null;
 
       const sacuvano = await baza.uTransakciji(async (q) => {
+        // 15.12.2026 – ista izrada poslata ponovo (prekid veze, pristanak dat posle čuvanja): vraća se postojeći zapis.
+        // Dopunjava se samo snimak koji nedostaje, i to dok test nije poslat ni ocenjen; poeni se ne menjaju.
+        if (kljuc) {
+          await q('SELECT id FROM korisnici WHERE id = $1 FOR UPDATE', [req.korisnik.id]);   // dva istovremena zahteva idu jedan za drugim
+          const { rows: [vec] } = await q(
+            `SELECT p.id, p.zavrseno, p.poeni, p.max_poeni, p.procenat, p.ocena, p.poslato, p.ocenjeno, t.sajt,
+                    EXISTS (SELECT 1 FROM sadrzaji s WHERE s.pokusaj_id = p.id) AS ima
+               FROM pokusaji p JOIN testovi t ON t.id = p.test_id WHERE p.korisnik_id = $1 AND p.kljuc = $2`,
+            [req.korisnik.id, kljuc]
+          );
+          if (vec) {
+            const dopuni = pitanja && !vec.ima && !vec.poslato && !vec.ocenjeno;
+            if (dopuni) await upisiSnimak(q, req.korisnik.id, vec.id, pitanja);
+            return { ...vec, postoji: true, snimak: vec.ima || !!dopuni };
+          }
+        }
         const { rows: [t] } = await q(
           // 11.12.2026 – i oblast i nazivi tema (migracija 005); postojeća vrednost ostaje ako nova nije poslata
-          `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja, oblast, teme)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+          `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja, oblast, teme, predmet, smer)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
            ON CONFLICT (sajt, oznaka, verzija) DO UPDATE SET naslov = EXCLUDED.naslov, broj_pitanja = EXCLUDED.broj_pitanja,
-             oblast = coalesce(EXCLUDED.oblast, testovi.oblast), teme = coalesce(EXCLUDED.teme, testovi.teme)
+             oblast = coalesce(EXCLUDED.oblast, testovi.oblast), teme = coalesce(EXCLUDED.teme, testovi.teme),
+             predmet = coalesce(EXCLUDED.predmet, testovi.predmet), smer = coalesce(EXCLUDED.smer, testovi.smer)
            RETURNING id`,
-          [b.test, verzija, sajt, jezik, naslov, redovi.length, oblast, teme]
+          [b.test, verzija, sajt, jezik, naslov, redovi.length, oblast, teme, predmet, smer]
         );
         const { rows: [p] } = await q(
-          `INSERT INTO pokusaji (korisnik_id, test_id, trajanje_s, poeni, max_poeni, procenat, ocena, skala)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, zavrseno`,
-          [req.korisnik.id, t.id, trajanje, poeni, maxPoeni, procenat, ocena, skala.join(',')]
+          `INSERT INTO pokusaji (korisnik_id, test_id, trajanje_s, poeni, max_poeni, procenat, ocena, skala, kljuc)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, zavrseno`,
+          [req.korisnik.id, t.id, trajanje, poeni, maxPoeni, procenat, ocena, skala.join(','), kljuc]
         );
         for (const o of redovi) {
-          await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni) VALUES ($1, $2, $3, $4, $5)',
-            [p.id, o.pitanje, o.tema, o.tacno, o.poeni]);
+          await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni, ceka) VALUES ($1, $2, $3, $4, $5, $6)',
+            [p.id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka]);
         }
-        return p;
+        if (pitanja) await upisiSnimak(q, req.korisnik.id, p.id, pitanja);   // 15.12.2026
+        return { ...p, sajt, poeni, max_poeni: maxPoeni, procenat, ocena, snimak: !!pitanja };
       });
 
       // 11.12.2026 – u odgovoru i sajt (ON CONFLICT iznad: 11.12.2026 – jedinstveno po sajtu, oznaci i verziji)
-      res.status(201).json({ pokusaj: { id: sacuvano.id, zavrseno: sacuvano.zavrseno, sajt, poeni, max_poeni: maxPoeni, procenat, ocena } });
+// 15.12.2026 – i oznaka (TV-000123), da li je snimak sačuvan i da li treba pristanak; ranije: { id, zavrseno, sajt, poeni, max_poeni, procenat, ocena }
+      res.status(sacuvano.postoji ? 200 : 201).json({
+        pokusaj: {
+          id: sacuvano.id, broj: oznakaPokusaja(sacuvano.sajt, sacuvano.id), zavrseno: sacuvano.zavrseno, sajt: sacuvano.sajt,
+          poeni: Number(sacuvano.poeni), max_poeni: Number(sacuvano.max_poeni), procenat: Number(sacuvano.procenat), ocena: sacuvano.ocena
+        },
+        odgovori_sacuvani: sacuvano.snimak,
+        treba_saglasnost: !!snimak.pitanja && !saglasan
+      });
+    } catch (g) { dalje(g); }
+  });
+
+  // 15.12.2026 – pokušaj prijavljenog korisnika; tuđi i nepostojeći daju isti odgovor (404), da se ne otkriva šta postoji
+  async function mojPokusaj(req) {
+    const id = /^[1-9]\d{0,14}$/.test(req.params.id) ? Number(req.params.id) : null;
+    if (!id) return null;
+    const { rows: [p] } = await baza.query(
+      `SELECT p.id, t.sajt, t.oznaka AS test, t.naslov, p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena, ${KOLONE_STANJA}
+         FROM pokusaji p JOIN testovi t ON t.id = p.test_id
+        WHERE p.id = $1 AND p.korisnik_id = $2`,
+      [id, req.korisnik.id]
+    );
+    return p ? saOznakom(p) : null;
+  }
+  const nemaGa = (res) => res.status(404).json({ greska: 'ne_postoji', poruka: 'Test ne postoji.' });
+
+  // učenik otvara svoj test: pitanja, svoji odgovori, ocena i komentar nastavnika
+  r.get('/:id', traziPrijavu, async (req, res, dalje) => {
+    try {
+      const pokusaj = await mojPokusaj(req);
+      if (!pokusaj) return nemaGa(res);
+      const { rows: odgovori } = await baza.query(UPIT_ODGOVORA, [pokusaj.id]);
+      res.json({ pokusaj, odgovori, sadrzaj: await ucitajSnimak(baza, pokusaj.id) });
+    } catch (g) { dalje(g); }
+  });
+
+  // slanje nastavniku: jednom; ponovljen zahtev vraća isto stanje. Telo: { smer } samo za testove bez svog smera.
+  const ogranicenjeSlanja = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 40,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `slanje:${req.korisnik.id}`,
+    message: { greska: 'previse_slanja', poruka: 'Previše poslatih testova. Pokušaj kasnije.' }
+  });
+  r.post('/:id/posalji', traziPrijavu, ogranicenjeSlanja, async (req, res, dalje) => {
+    try {
+      const pre = await mojPokusaj(req);
+      if (!pre) return nemaGa(res);
+      if (pre.stanje === 'ocenjen') return res.status(409).json({ greska: 'vec_ocenjen', poruka: 'Test je već ocenjen.' });
+      const smer = pre.smer_se_bira ? tekst(req.body?.smer, 100) || null : null;
+      await baza.query(
+        'UPDATE pokusaji SET poslato = now(), smer = $3 WHERE id = $1 AND korisnik_id = $2 AND poslato IS NULL AND ocenjeno IS NULL',
+        [pre.id, req.korisnik.id, smer]
+      );
+      res.json({ pokusaj: await mojPokusaj(req) });
     } catch (g) { dalje(g); }
   });
 
