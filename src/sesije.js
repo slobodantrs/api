@@ -26,6 +26,7 @@ export async function korisnikZaToken(baza, token) {
     `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori, k.dodeljen,
             t.id AS testiranje_id, t.test, t.sajt, t.naslov, g.naziv AS odeljenje, g.smer, c.broj,
             t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna,   -- 16.12.2026 – podaci o kontrolnom i bodovanje
+            t.vreme_min, ${preostaloSql('u.usao')} AS preostalo_s,
            
             u.saglasan_odgovori AS saglasan_u_testiranju, u.pokusaj_id IS NOT NULL AS predat
        FROM sesije s JOIN korisnici k ON k.id = s.korisnik_id
@@ -38,15 +39,20 @@ export async function korisnikZaToken(baza, token) {
     [hes(token)]
   );
   if (!rows[0]) return null;
-  const { testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna, ...korisnik } = rows[0];
+  const { testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna, vreme_min, preostalo_s, ...korisnik } = rows[0];
   korisnik.testiranje = testiranje_id
-    ? { id: testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_odgovori: saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna } : null;
+    ? { id: testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_odgovori: saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna, vreme_min, preostalo_s } : null;
   return korisnik;
 }
 
 export async function obrisiSesiju(baza, token) {
   if (token) await baza.query('DELETE FROM sesije WHERE token_hes = $1', [hes(token)]);
 }
+
+// 16.12.2026 – koliko je sekundi ostalo učeniku (t = testiranja, usao = vreme ulaska); NULL kada vreme nije ograničeno.
+// Najkasnije 2 minuta pre zatvaranja testiranja, da učenik stigne da pošalje urađeno. Negativno: vreme je isteklo.
+export const preostaloSql = (usao) => `CASE WHEN t.vreme_min IS NOT NULL THEN
+  floor(extract(epoch FROM least(${usao} + make_interval(mins => t.vreme_min), t.otvoreno_do - interval '2 minutes') - now()))::int END`;
 
 // posle promene lozinke: odjava sa svih drugih uređaja (osimTokena = trenutna sesija ostaje)
 export async function obrisiSesijeKorisnika(baza, korisnikId, osimTokena = null) {

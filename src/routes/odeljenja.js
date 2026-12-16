@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { hesirajLozinku, proveriLozinku } from '../lozinke.js';
-import { napraviSesiju, obrisiSesiju, postaviKolacic } from '../sesije.js';
+import { napraviSesiju, obrisiSesiju, postaviKolacic, preostaloSql } from '../sesije.js';
 import { oznakaPokusaja, tekst } from '../sadrzaj.js';
 import { traziUlogu } from '../zastita.js';
 import { odrediSajt } from './rezultati.js';
@@ -33,7 +33,7 @@ const OTVORENO = '(t.otvoreno_do IS NOT NULL AND t.otvoreno_do > now())';
 
 const UPIT_TESTIRANJA = `
   SELECT t.id, t.grupa_id AS odeljenje_id, g.naziv AS odeljenje, g.godina, g.smer, t.sajt, t.test, t.naslov, t.redni_broj, t.naziv,
-         t.napravljeno, t.otvoreno_od, t.otvoreno_do, t.vise_nacin, t.vise_kazna, ${OTVORENO} AS otvoreno,
+         t.napravljeno, t.otvoreno_od, t.otvoreno_do, t.vise_nacin, t.vise_kazna, t.vreme_min, ${OTVORENO} AS otvoreno,
          (SELECT count(*)::int FROM clanstva c WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS ucenika,
          (SELECT count(*)::int FROM ulasci u WHERE u.testiranje_id = t.id AND u.pokusaj_id IS NULL) AS rade,
          (SELECT count(DISTINCT p.korisnik_id)::int FROM pokusaji p WHERE p.testiranje_id = t.id) AS predalo
@@ -97,10 +97,11 @@ export function odeljenja({ baza, podesavanja }) {
       const sifra = srediSifru(req.body?.sifra);
       if (!id || !broj || !sifra) return lose(res, 400, 'nepotpuno', 'Izaberi testiranje i svoj broj i upiši šifru.');
       const { rows: [t] } = await baza.query(
-        `SELECT t.id, t.grupa_id, t.sifra_hes, t.naslov, t.test, t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna, g.naziv AS odeljenje
+        `SELECT t.id, t.grupa_id, t.sifra_hes, t.naslov, t.test, t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna, t.vreme_min, ${preostaloSql('now()')} AS preostalo_s, g.naziv AS odeljenje
            FROM testiranja t JOIN grupe g ON g.id = t.grupa_id WHERE t.id = $1 AND ${OTVORENO}`, [id]);
       if (!t) return lose(res, 404, 'nije_otvoreno', 'Ovo testiranje nije otvoreno.');
       if (!(await proveriLozinku(sifra, t.sifra_hes))) return lose(res, 401, 'pogresna_sifra', 'Šifra nije tačna.');
+      if (t.vreme_min && t.preostalo_s <= 0) return lose(res, 409, 'kasno', 'Testiranje se upravo zatvara. Pozovi nastavnika.');   // 16.12.2026
       const { rows: [k] } = await baza.query(
         'SELECT k.id, k.nadimak FROM clanstva c JOIN korisnici k ON k.id = c.korisnik_id WHERE c.grupa_id = $1 AND c.broj = $2',
         [t.grupa_id, broj]
@@ -121,7 +122,8 @@ export function odeljenja({ baza, podesavanja }) {
         korisnik: { id: k.id, nadimak: k.nadimak, uloga: 'ucenik' },
         testiranje: {
           id: t.id, odeljenje: t.odeljenje, naslov: t.naslov, test: t.test, broj,
-          redni_broj: t.redni_broj, otvoreno_do: t.otvoreno_do, vise_nacin: t.vise_nacin, vise_kazna: t.vise_kazna   // 16.12.2026
+          redni_broj: t.redni_broj, otvoreno_do: t.otvoreno_do, vise_nacin: t.vise_nacin, vise_kazna: t.vise_kazna,   // 16.12.2026
+          vreme_min: t.vreme_min, preostalo_s: t.preostalo_s   // 16.12.2026 – ograničeno vreme
         }
       });
     } catch (g) { dalje(g); }
@@ -250,6 +252,11 @@ export function odeljenja({ baza, podesavanja }) {
       if (!['strogo', 'delimicno'].includes(nacin) || kazna === null) {
         return lose(res, 400, 'lose_bodovanje', 'Izaberi način bodovanja; oduzimanje je od 0 do 300 %.');
       }
+      // 16.12.2026 – ograničeno vreme rada u minutima; bez njega nema ograničenja
+      const vreme = b.vreme_min === undefined || b.vreme_min === null ? null : ceoBroj(b.vreme_min, 1, 240);
+      if (vreme === null && b.vreme_min !== undefined && b.vreme_min !== null) {
+        return lose(res, 400, 'lose_vreme', 'Vreme rada je od 1 do 240 minuta.');
+      }
       const ishod = await baza.uTransakciji(async (q) => {
         await q('SELECT id FROM grupe WHERE id = $1 FOR UPDATE', [o.id]);   // redni broj bez duplih
         const { rows: [{ n }] } = await q(
@@ -258,8 +265,8 @@ export function odeljenja({ baza, podesavanja }) {
         const sifra = procitajSifru(b.sifra, o.naziv, naziv);
         if (!sifra) return null;
         const { rows: [t] } = await q(
-          'INSERT INTO testiranja (grupa_id, sajt, test, naslov, redni_broj, naziv, sifra_hes, vise_nacin, vise_kazna) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
-          [o.id, sajt, b.test, naslov, n, naziv, await hesirajLozinku(sifra, N_SIFRE), nacin, kazna]
+          'INSERT INTO testiranja (grupa_id, sajt, test, naslov, redni_broj, naziv, sifra_hes, vise_nacin, vise_kazna, vreme_min) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id',
+          [o.id, sajt, b.test, naslov, n, naziv, await hesirajLozinku(sifra, N_SIFRE), nacin, kazna, vreme]
         );
         return { id: t.id, sifra };
       });
@@ -275,10 +282,11 @@ export function odeljenja({ baza, podesavanja }) {
       if (!testiranje) return nemaTestiranja(res);
       const { rows } = await baza.query(
         `SELECT c.broj, k.id AS korisnik_id, k.nadimak, u.usao, u.saglasan_odgovori,
-                CASE WHEN u.pokusaj_id IS NOT NULL THEN 'predao' WHEN u.korisnik_id IS NOT NULL THEN 'radi'
+                CASE WHEN u.pokusaj_id IS NOT NULL THEN 'predao' WHEN ${preostaloSql('u.usao')} <= 0 THEN 'isteklo' WHEN u.korisnik_id IS NOT NULL THEN 'radi'
                      WHEN p.id IS NOT NULL THEN 'oslobodjen' ELSE 'nije_usao' END AS stanje,
-                p.id AS pokusaj_id, p.zavrseno, p.poeni, p.max_poeni, p.ocena, p.nastavnik_poeni, p.nastavnik_ocena, p.ocenjeno
-           FROM clanstva c JOIN korisnici k ON k.id = c.korisnik_id
+                ${preostaloSql('u.usao')} AS preostalo_s,   -- 16.12.2026 – ograničeno vreme i početak predatog testa
+                p.id AS pokusaj_id, p.zapoceto, p.zavrseno, p.poeni, p.max_poeni, p.ocena, p.nastavnik_poeni, p.nastavnik_ocena, p.ocenjeno
+           FROM clanstva c JOIN korisnici k ON k.id = c.korisnik_id JOIN testiranja t ON t.id = $1
            LEFT JOIN ulasci u ON u.testiranje_id = $1 AND u.korisnik_id = k.id
            LEFT JOIN LATERAL (SELECT * FROM pokusaji x WHERE x.testiranje_id = $1 AND x.korisnik_id = k.id ORDER BY x.id DESC LIMIT 1) p ON true
           WHERE c.grupa_id = $2 AND c.broj IS NOT NULL ORDER BY c.broj`,
@@ -292,6 +300,11 @@ export function odeljenja({ baza, podesavanja }) {
     try {
       const sati = req.body?.sati === undefined ? 2 : ceoBroj(req.body.sati, 1, 8);
       if (!sati) return lose(res, 400, 'losi_sati', 'Testiranje može da bude otvoreno od 1 do 8 sati.');
+      // 16.12.2026 – testiranje mora da bude otvoreno bar koliko traje test i još 2 minuta za slanje
+      const t = await ucitajTestiranje(idIz(req));
+      if (t?.vreme_min && sati * 60 < t.vreme_min + 2) {
+        return lose(res, 400, 'kratko_otvoreno', `Učenik ima ${t.vreme_min} minuta, pa testiranje otvori na više sati.`);
+      }
       const { rows } = await baza.query(
         'UPDATE testiranja SET otvoreno_od = now(), otvoreno_do = now() + make_interval(hours => $2) WHERE id = $1 RETURNING id', [idIz(req) || 0, sati]);
       if (!rows.length) return nemaTestiranja(res);

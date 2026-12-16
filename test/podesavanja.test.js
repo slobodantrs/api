@@ -119,3 +119,51 @@ test('van testiranja i pri strogom bodovanju osvojeno sa sajta nema uticaja', as
   assert.equal((await predaj(ucenik, [0, 1, 2], odg)).body.pokusaj.poeni, 1);
   assert.equal((await predaj((await udji({})).c, [0, 1, 2], odg)).body.pokusaj.poeni, 1);
 });
+
+// 16.12.2026 – ograničeno vreme (migracija 009)
+const pomeriUlazak = (id, minuta) => baza.query('UPDATE ulasci SET usao = now() - make_interval(mins => $2) WHERE testiranje_id = $1', [id, minuta]);
+const red = async (id, broj = 1) => (await zahtev('get', `/v1/admin/testiranja/${id}`, adm)).body.ucenici.find((x) => x.broj === broj);
+
+test('bez ograničenja: nema odbrojavanja; loše vreme se odbija', async () => {
+  const t = await udji({});
+  assert.deepEqual([t.ulazak.vreme_min, t.ulazak.preostalo_s], [null, null]);
+  await pomeriUlazak(t.id, 500);
+  assert.equal((await red(t.id)).stanje, 'radi');
+  for (const v of [0, 241, 1.5, '20']) {
+    assert.equal((await zahtev('post', '/v1/admin/testiranja', adm, { odeljenje_id: odeljenje, test: 'test_transmisija', vreme_min: v })).status, 400, String(v));
+  }
+});
+
+test('ograničeno vreme: računa ga servis od ulaska, posle isteka test i dalje može da se preda, uz početak i kraj', async () => {
+  const t = await udji({ vreme_min: 20 });
+  assert.equal(t.ulazak.vreme_min, 20);
+  assert.ok(t.ulazak.preostalo_s > 1190 && t.ulazak.preostalo_s <= 1200);
+  const ostalo = async () => (await zahtev('get', '/v1/nalog/ja', t.c)).body.testiranje.preostalo_s;
+  await pomeriUlazak(t.id, 15);
+  assert.ok(Math.abs(await ostalo() - 300) < 5);
+  assert.equal((await red(t.id)).stanje, 'radi');
+  await pomeriUlazak(t.id, 23);
+  assert.ok(await ostalo() < 0);
+  assert.equal((await red(t.id)).stanje, 'isteklo');
+  assert.equal((await predaj(t.c, [0, 1, 2, 3])).status, 201);
+  const r = await red(t.id);
+  assert.equal(r.stanje, 'predao');
+  assert.equal(Math.round((new Date(r.zavrseno) - new Date(r.zapoceto)) / 60000), 23);
+  // ponovno pokretanje: oslobođen broj dobija novo, puno vreme, a početak ranijeg testa ostaje
+  assert.equal((await zahtev('post', `/v1/admin/testiranja/${t.id}/oslobodi`, adm, { korisnik_id: Number(r.korisnik_id) })).status, 200);
+  const posle = await red(t.id);
+  assert.deepEqual([posle.stanje, posle.zapoceto], ['oslobodjen', r.zapoceto]);
+});
+
+test('vreme ističe 2 minuta pre zatvaranja testiranja; otvaranje kraće od testa se odbija', async () => {
+  const t = await udji({ vreme_min: 50 });
+  await baza.query("UPDATE testiranja SET otvoreno_do = now() + interval '12 minutes' WHERE id = $1", [t.id]);
+  const s = (await zahtev('get', '/v1/nalog/ja', t.c)).body.testiranje.preostalo_s;
+  assert.ok(Math.abs(s - 600) < 5);
+  const d = await zahtev('post', '/v1/admin/testiranja', adm, { odeljenje_id: odeljenje, test: 'test_transmisija', vreme_min: 60 });
+  await baza.query("UPDATE testiranja SET otvoreno_do = now() + interval '1 minute' WHERE id = $1", [d.body.testiranje.id]);
+  assert.equal((await zahtev('post', `/v1/testiranja/${d.body.testiranje.id}/ulazak`, null, { broj: 3, sifra: d.body.sifra })).body.greska, 'kasno');
+  const otvori = (sati) => zahtev('post', `/v1/admin/testiranja/${d.body.testiranje.id}/otvori`, adm, { sati });
+  assert.equal((await otvori(1)).body.greska, 'kratko_otvoreno');
+  assert.equal((await otvori(2)).status, 200);
+});

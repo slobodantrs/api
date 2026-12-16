@@ -159,7 +159,7 @@ export function rezultati({ baza }) {
         // 16.12.2026 – red ulaska je zaključan do kraja: dva istovremena zahteva ne mogu oba da predaju test
         let ulazak = null;
         if (testiranje) {
-          const { rows: [u] } = await q('SELECT pokusaj_id FROM ulasci WHERE testiranje_id = $1 AND korisnik_id = $2 FOR UPDATE', [testiranje.id, req.korisnik.id]);
+          const { rows: [u] } = await q('SELECT pokusaj_id, usao FROM ulasci WHERE testiranje_id = $1 AND korisnik_id = $2 FOR UPDATE', [testiranje.id, req.korisnik.id]);
           if (!u) return { greska: 401 };   // nastavnik je u međuvremenu oslobodio broj
           ulazak = u;
         }
@@ -197,7 +197,7 @@ export function rezultati({ baza }) {
           [req.korisnik.id, t.id, trajanje, poeni, maxPoeni, procenat, ocena, skala.join(','), kljuc]
         );
         if (testiranje) {   // 16.12.2026
-          await q('UPDATE pokusaji SET testiranje_id = $2, poslato = now(), smer = $3 WHERE id = $1', [p.id, testiranje.id, testiranje.smer]);
+          await q('UPDATE pokusaji SET testiranje_id = $2, poslato = now(), smer = $3, zapoceto = $4 WHERE id = $1', [p.id, testiranje.id, testiranje.smer, ulazak.usao]);
           await q('UPDATE ulasci SET pokusaj_id = $3 WHERE testiranje_id = $1 AND korisnik_id = $2', [testiranje.id, req.korisnik.id, p.id]);
         }
         for (const o of redovi) {

@@ -319,6 +319,14 @@ Nova ruta za učenike je podrazumevano zatvorena za sesiju testiranja. Ako treba
 | 50 | `src/routes/odeljenja.js`, `src/sesije.js`, `admin.js`, `nalog.js`, `scripts/backup.js` | izbor pri pravljenju testiranja, podaci učeniku, statistika sa delom boda, „moji podaci“, kopija |
 | 51 | `test/podesavanja.test.js` | 6 testova: prava, prekidač po sajtu, formula, upis, stari način |
 
+# Vreme rada u testiranju (16.12.2026, koraci 52–54)
+
+| # | Fajl | Šta i zašto |
+|---|---|---|
+| 52 | `migrations/009_vreme_testiranja.sql` | `testiranja.vreme_min`, `pokusaji.zapoceto`; samo dodavanje |
+| 53 | `src/sesije.js` (`preostaloSql`), `src/routes/odeljenja.js`, `src/routes/rezultati.js` | preostalo vreme računa baza; stanje `isteklo`; test se prima i posle isteka, uz vidljiv početak i kraj |
+| 54 | `test/podesavanja.test.js` | još 3 testa: bez ograničenja, istek i ponovni ulazak, zatvaranje pre isteka |
+
 ## Kako ovo preneti na svetprogramiranja i simulacije
 Servis se **ne menja**: rute, baza i oznake (`SP-`, `SIM-`) su zajedničke. Uzor za sve fajlove je `C:\websites\motorna_vozila`. Dok se prenos ne uradi, stari sajt radi kao i do sada.
 
