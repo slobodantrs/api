@@ -33,7 +33,7 @@ const OTVORENO = '(t.otvoreno_do IS NOT NULL AND t.otvoreno_do > now())';
 
 const UPIT_TESTIRANJA = `
   SELECT t.id, t.grupa_id AS odeljenje_id, g.naziv AS odeljenje, g.godina, g.smer, t.sajt, t.test, t.naslov, t.redni_broj, t.naziv,
-         t.napravljeno, t.otvoreno_od, t.otvoreno_do, ${OTVORENO} AS otvoreno,
+         t.napravljeno, t.otvoreno_od, t.otvoreno_do, t.vise_nacin, t.vise_kazna, ${OTVORENO} AS otvoreno,
          (SELECT count(*)::int FROM clanstva c WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS ucenika,
          (SELECT count(*)::int FROM ulasci u WHERE u.testiranje_id = t.id AND u.pokusaj_id IS NULL) AS rade,
          (SELECT count(DISTINCT p.korisnik_id)::int FROM pokusaji p WHERE p.testiranje_id = t.id) AS predalo
@@ -97,7 +97,7 @@ export function odeljenja({ baza, podesavanja }) {
       const sifra = srediSifru(req.body?.sifra);
       if (!id || !broj || !sifra) return lose(res, 400, 'nepotpuno', 'Izaberi testiranje i svoj broj i upiši šifru.');
       const { rows: [t] } = await baza.query(
-        `SELECT t.id, t.grupa_id, t.sifra_hes, t.naslov, t.test, g.naziv AS odeljenje
+        `SELECT t.id, t.grupa_id, t.sifra_hes, t.naslov, t.test, t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna, g.naziv AS odeljenje
            FROM testiranja t JOIN grupe g ON g.id = t.grupa_id WHERE t.id = $1 AND ${OTVORENO}`, [id]);
       if (!t) return lose(res, 404, 'nije_otvoreno', 'Ovo testiranje nije otvoreno.');
       if (!(await proveriLozinku(sifra, t.sifra_hes))) return lose(res, 401, 'pogresna_sifra', 'Šifra nije tačna.');
@@ -119,7 +119,10 @@ export function odeljenja({ baza, podesavanja }) {
       postaviKolacic(res, await napraviSesiju(baza, k.id, { testiranjeId: id, sati: SESIJA_SATI }), podesavanja, { doZatvaranja: true });
       res.status(201).json({
         korisnik: { id: k.id, nadimak: k.nadimak, uloga: 'ucenik' },
-        testiranje: { id: t.id, odeljenje: t.odeljenje, naslov: t.naslov, test: t.test, broj }
+        testiranje: {
+          id: t.id, odeljenje: t.odeljenje, naslov: t.naslov, test: t.test, broj,
+          redni_broj: t.redni_broj, otvoreno_do: t.otvoreno_do, vise_nacin: t.vise_nacin, vise_kazna: t.vise_kazna   // 16.12.2026
+        }
       });
     } catch (g) { dalje(g); }
   });
@@ -241,6 +244,12 @@ export function odeljenja({ baza, podesavanja }) {
       if (typeof b.test !== 'string' || !TEST.test(b.test)) return lose(res, 400, 'los_test', 'Izaberi test.');
       const sajt = odrediSajt(req.headers.origin, b.sajt);
       const naslov = tekst(b.naslov, 200) || b.test;
+      // 16.12.2026 – bodovanje pitanja sa više tačnih odgovora (migracija 008); bez izbora važi strogo, kao i do sada
+      const nacin = b.vise_nacin === undefined ? 'strogo' : b.vise_nacin;
+      const kazna = b.vise_kazna === undefined ? 100 : ceoBroj(b.vise_kazna, 0, 300);
+      if (!['strogo', 'delimicno'].includes(nacin) || kazna === null) {
+        return lose(res, 400, 'lose_bodovanje', 'Izaberi način bodovanja; oduzimanje je od 0 do 300 %.');
+      }
       const ishod = await baza.uTransakciji(async (q) => {
         await q('SELECT id FROM grupe WHERE id = $1 FOR UPDATE', [o.id]);   // redni broj bez duplih
         const { rows: [{ n }] } = await q(
@@ -249,8 +258,8 @@ export function odeljenja({ baza, podesavanja }) {
         const sifra = procitajSifru(b.sifra, o.naziv, naziv);
         if (!sifra) return null;
         const { rows: [t] } = await q(
-          'INSERT INTO testiranja (grupa_id, sajt, test, naslov, redni_broj, naziv, sifra_hes) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-          [o.id, sajt, b.test, naslov, n, naziv, await hesirajLozinku(sifra, N_SIFRE)]
+          'INSERT INTO testiranja (grupa_id, sajt, test, naslov, redni_broj, naziv, sifra_hes, vise_nacin, vise_kazna) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
+          [o.id, sajt, b.test, naslov, n, naziv, await hesirajLozinku(sifra, N_SIFRE), nacin, kazna]
         );
         return { id: t.id, sifra };
       });

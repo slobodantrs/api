@@ -13,6 +13,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 - **Tehnikavozila.com (11.12.2026):** polje `sajt` uz test (migracija `004_sajt_testa.sql`: `svetprogramiranja`, `tehnikavozila`, `simulacije`), sajt se izvodi iz zaglavlja Origin, admin filteri po sajtu; 54 testa. Strane `/prijava` i `/moj_nalog` na tehnikavozila.com zovu `https://api.tehnikavozila.com`.
 - **Slanje testa i ocenjivanje (15.12.2026):** migracija `006_slanje_i_ocenjivanje.sql`; učenik uz pristanak čuva i odgovore, otvara svoj test i šalje ga nastavniku, admin ocenjuje; strane na tehnikavozila.com (`/moj_nalog`, `/admin_testovi`); 76 testova. Prenos na druga dva sajta: kraj `docs/kako_je_napravljen.md`.
 - **Odeljenja i testiranja (16.12.2026):** migracija `007_odeljenja_i_testiranja.sql`; učenik ulazi brojem i zajedničkom šifrom i predaje samo taj test, admin prati uživo; strane na tehnikavozila.com; 90 testova
+- **Podešavanja i delimično bodovanje (16.12.2026):** migracija `008_podesavanja_i_bodovanje.sql`; ko vidi odgovore za nastavnike i kako se boduju pitanja sa više tačnih odgovora; 96 testova
 
 ## Adrese
 | Adresa | Šta vraća |
@@ -43,6 +44,9 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `PUT /v1/admin/pokusaji/:id/ocena` | admin: `{poeni, ocena, komentar, pitanja: [{pitanje, poeni, komentar}]}` (15.12.2026) |
 | `GET /v1/admin/testovi?sajt=`, `GET /v1/admin/statistika?test=&sajt=` | admin: katalog testova (sa sajtom); tačnost po pitanju (11.12.2026: filter `sajt`) |
 | `GET /v1/admin/pregled?sajt=&oblast=&nadimak=&od=&do=` | admin: učenici, teme i ćelije učenik × tema (broj odgovora i tačnih) za pregled „Učenici i teme“; uz `/pokusaji` i filter `oblast` (11.12.2026, migracija 005) |
+| `GET /v1/podesavanja?sajt=` | da li ovaj posetilac vidi dugme „Prikaži odgovore“ i da li mu treba šifra: `{odgovori: {dugme, sifra}}` (16.12.2026) |
+| `GET`, `POST /v1/admin/podesavanja` | admin: `{odgovori: 'admin' \| 'sifra' \| 'svi'}` za sajt (16.12.2026) |
+| `POST /v1/admin/testiranja`, dodatna polja | `vise_nacin` (`strogo`, `delimicno`), `vise_kazna` (0–300, u % vrednosti jednog tačnog) (16.12.2026) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.
 

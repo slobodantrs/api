@@ -309,6 +309,16 @@ Opis za vlasnika, sa spiskom ruta: `C:\websites\motorna_vozila\doc\a16_odeljenja
 
 Nova ruta za učenike je podrazumevano zatvorena za sesiju testiranja. Ako treba da je koristi, mora izričito da dobije `traziPrijavuIliTestiranje`.
 
+# Podešavanja sajta i delimično bodovanje (16.12.2026, koraci 47–51)
+
+| # | Fajl | Šta i zašto |
+|---|---|---|
+| 47 | `migrations/008_podesavanja_i_bodovanje.sql` | tabela `podesavanja` (sajt, ključ, vrednost), `testiranja.vise_nacin` i `vise_kazna`, `odgovori.osvojeno`; samo dodavanje |
+| 48 | `src/routes/podesavanja.js`, `src/routes/v1.js` | ko vidi odgovore za nastavnike; javna ruta pamti vrednost minut, jer se zove sa lekcija |
+| 49 | `src/sadrzaj.js` (`deoZaVise`), `src/routes/rezultati.js` | deo boda računa servis iz snimka odgovora, samo za testiranje sa delimičnim bodovanjem |
+| 50 | `src/routes/odeljenja.js`, `src/sesije.js`, `admin.js`, `nalog.js`, `scripts/backup.js` | izbor pri pravljenju testiranja, podaci učeniku, statistika sa delom boda, „moji podaci“, kopija |
+| 51 | `test/podesavanja.test.js` | 6 testova: prava, prekidač po sajtu, formula, upis, stari način |
+
 ## Kako ovo preneti na svetprogramiranja i simulacije
 Servis se **ne menja**: rute, baza i oznake (`SP-`, `SIM-`) su zajedničke. Uzor za sve fajlove je `C:\websites\motorna_vozila`. Dok se prenos ne uradi, stari sajt radi kao i do sada.
 

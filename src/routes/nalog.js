@@ -155,7 +155,7 @@ export function nalog({ baza, podesavanja }) {
       let puni = pokusaji.map(saOznakom);
       if (req.query.kratko !== '1' && puni.length) {
         const { rows: odgovori } = await baza.query(
-          `SELECT o.pokusaj_id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka, o.nastavnik_poeni, o.nastavnik_komentar
+          `SELECT o.pokusaj_id, o.pitanje, o.tema, o.tacno, o.poeni, o.osvojeno, o.ceka, o.nastavnik_poeni, o.nastavnik_komentar
              FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id WHERE p.korisnik_id = $1 ORDER BY o.pokusaj_id, o.pitanje`,
           [req.korisnik.id]
         );

@@ -45,6 +45,15 @@ export function procitajSadrzaj(ulaz, brojevi) {
   return { pitanja };
 }
 
+// 16.12.2026 – delimično bodovanje pitanja sa više tačnih: svaki tačan nosi 1/broj tačnih, a za svaki netačan označen
+// oduzima se kazna (u procentima te vrednosti). Nikad ispod 0 ni iznad 1. Ista računica je u kontrolni_vezba.js na sajtu.
+export function deoZaVise(izabrano, tacno, kazna) {
+  if (!tacno.length) return 0;
+  const pogodaka = izabrano.filter((i) => tacno.includes(i)).length;
+  const deo = (pogodaka - (izabrano.length - pogodaka) * kazna / 100) / tacno.length;
+  return Math.round(Math.min(1, Math.max(0, deo)) * 100) / 100;
+}
+
 // čitljiv ID testa: slova sajta i broj pokušaja, npr. TV-000123 (broj je jedinstven za sva tri sajta)
 const SLOVA = { tehnikavozila: 'TV', svetprogramiranja: 'SP', simulacije: 'SIM' };
 export const oznakaPokusaja = (sajt, id) => `${SLOVA[sajt] || 'T'}-${String(id).padStart(6, '0')}`;
@@ -65,7 +74,7 @@ export const KOLONE_STANJA = `
 
 export const saOznakom = (red) => ({ broj: oznakaPokusaja(red.sajt, red.id), ...red });
 
-export const UPIT_ODGOVORA = `SELECT pitanje, tema, tacno, poeni, ceka, nastavnik_poeni, nastavnik_komentar
+export const UPIT_ODGOVORA = `SELECT pitanje, tema, tacno, poeni, osvojeno, ceka, nastavnik_poeni, nastavnik_komentar
     FROM odgovori WHERE pokusaj_id = $1 ORDER BY pitanje`;
 
 export async function ucitajSnimak(baza, id) {

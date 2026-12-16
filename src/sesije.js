@@ -25,6 +25,8 @@ export async function korisnikZaToken(baza, token) {
     // 16.12.2026 – sesija testiranja važi samo dok je testiranje otvoreno i broj zauzet (nastavnik ga nije oslobodio)
     `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori, k.dodeljen,
             t.id AS testiranje_id, t.test, t.sajt, t.naslov, g.naziv AS odeljenje, g.smer, c.broj,
+            t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna,   -- 16.12.2026 – podaci o kontrolnom i bodovanje
+           
             u.saglasan_odgovori AS saglasan_u_testiranju, u.pokusaj_id IS NOT NULL AS predat
        FROM sesije s JOIN korisnici k ON k.id = s.korisnik_id
        LEFT JOIN testiranja t ON t.id = s.testiranje_id
@@ -36,9 +38,9 @@ export async function korisnikZaToken(baza, token) {
     [hes(token)]
   );
   if (!rows[0]) return null;
-  const { testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_u_testiranju, predat, ...korisnik } = rows[0];
+  const { testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna, ...korisnik } = rows[0];
   korisnik.testiranje = testiranje_id
-    ? { id: testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_odgovori: saglasan_u_testiranju, predat } : null;
+    ? { id: testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_odgovori: saglasan_u_testiranju, predat, redni_broj, otvoreno_do, vise_nacin, vise_kazna } : null;
   return korisnik;
 }
 

@@ -8,6 +8,8 @@ import { admin } from './admin.js';
 import { rezultati } from './rezultati.js';
 // 16.12.2026 – odeljenja i testiranja sa zajedničkom šifrom
 import { odeljenja } from './odeljenja.js';
+// 16.12.2026 – podešavanja sajta (ko vidi odgovore za nastavnike)
+import { podesavanja as podesavanjaSajta } from './podesavanja.js';
 import { traziBazu, ucitajKorisnika, proveriPoreklo } from '../zastita.js';
 
 export function v1({ baza, podesavanja }) {
@@ -30,7 +32,9 @@ export function v1({ baza, podesavanja }) {
   // 16.12.2026 – /admin/odeljenja i /admin/testiranja su u routes/odeljenja.js, zajedno sa javnim ulaskom u testiranje
   const o = odeljenja({ baza, podesavanja });
   r.use('/testiranja', traziBazu(baza), ucitajKorisnika(baza), o.javno);
-  r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), o.admin, admin({ baza, podesavanja }));
+  const p = podesavanjaSajta({ baza });
+  r.use('/podesavanja', traziBazu(baza), ucitajKorisnika(baza), p.javno);
+  r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), o.admin, p.admin, admin({ baza, podesavanja }));
   r.use('/rezultati', traziBazu(baza), ucitajKorisnika(baza), rezultati({ baza, podesavanja }));
 
   return r;

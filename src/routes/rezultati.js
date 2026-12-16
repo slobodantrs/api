@@ -7,7 +7,7 @@ import { traziPrijavu, traziPrijavuIliTestiranje } from '../zastita.js';
 // 15.12.2026 – snimak odgovora, slanje nastavniku i pregled sopstvenog testa (migracija 006):
 // GET /v1/rezultati/:id (samo svoj), POST /v1/rezultati/:id/posalji; POST / prima i predmet, smer, kljuc, sadrzaj, odgovori[].ceka
 import {
-  GRANICE, KOLONE_STANJA, UPIT_ODGOVORA, oznakaPokusaja, procitajSadrzaj, saOznakom, tekst, ucitajSnimak
+  GRANICE, KOLONE_STANJA, UPIT_ODGOVORA, deoZaVise, oznakaPokusaja, procitajSadrzaj, saOznakom, tekst, ucitajSnimak
 } from '../sadrzaj.js';
 
 const lose = (res, greska, poruka) => res.status(400).json({ greska, poruka });
@@ -131,10 +131,24 @@ export function rezultati({ baza }) {
       const saglasan = testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori;
       const pitanja = saglasan ? snimak.pitanja : null;
 
+      // 16.12.2026 – delimično bodovanje „više tačnih“, samo ako ga je nastavnik izabrao za ovo testiranje. Računa se iz snimka
+      // (i kada se snimak ne čuva); ako snimka nema, uzima se deo koji je izračunao sajt. Ostala pitanja: tačno ili netačno.
+      if (testiranje?.vise_nacin === 'delimicno') {
+        const snimljena = new Map((snimak.pitanja || []).map((p) => [p.pitanje, p]));
+        const naDve = (v) => Math.round(v * 100) / 100;
+        for (const [i, o] of redovi.entries()) {
+          const p = snimljena.get(o.pitanje);
+          const sSajta = broj(odgovori[i].osvojeno);
+          if (p ? p.tip !== 'vise' : !(sSajta >= 0 && sSajta <= o.poeni)) continue;
+          o.osvojeno = naDve(p ? deoZaVise(p.izabrano, p.tacno, testiranje.vise_kazna) * o.poeni : sSajta);
+          o.tacno = o.osvojeno === o.poeni;
+        }
+      }
+
       const maxPoeni = broj(b.max_poeni);
       if (!(maxPoeni > 0 && maxPoeni <= 10000)) return lose(res, 'losi_poeni', 'Neispravan broj poena.');
       // osvojeni poeni se računaju iz odgovora (ne veruje se zbiru koji pošalje pregledač)
-      const poeni = redovi.reduce((s, o) => s + (o.tacno ? o.poeni : 0), 0);
+      const poeni = Math.round(redovi.reduce((s, o) => s + (o.osvojeno ?? (o.tacno ? o.poeni : 0)), 0) * 100) / 100;   // 16.12.2026 – i delovi boda
       if (poeni > maxPoeni) return lose(res, 'losi_poeni', 'Osvojeno je više poena od najvećeg broja.');
       const procenat = Math.round((poeni / maxPoeni) * 10000) / 100;
       const skala = procitajSkalu(b.skala);
@@ -187,8 +201,8 @@ export function rezultati({ baza }) {
           await q('UPDATE ulasci SET pokusaj_id = $3 WHERE testiranje_id = $1 AND korisnik_id = $2', [testiranje.id, req.korisnik.id, p.id]);
         }
         for (const o of redovi) {
-          await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni, ceka) VALUES ($1, $2, $3, $4, $5, $6)',
-            [p.id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka]);
+          await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni, ceka, osvojeno) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+            [p.id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka, o.osvojeno ?? null]);
         }
         if (pitanja) await upisiSnimak(q, req.korisnik.id, p.id, pitanja);   // 15.12.2026
         return { ...p, sajt, poeni, max_poeni: maxPoeni, procenat, ocena, snimak: !!pitanja };

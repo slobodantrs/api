@@ -15,7 +15,7 @@ const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FOLDER = path.join(KOREN, 'backup');
 // 15.12.2026 – dodato sadrzaji (pitanja i odgovori učenika, migracija 006); ranije bez te tabele
 const TABELE = ['schema_migrations', 'korisnici', 'testovi', 'pokusaji', 'odgovori', 'sadrzaji', 'grupe', 'clanstva',
-  'testiranja', 'ulasci'];   // 16.12.2026 – odeljenja i testiranja (migracija 007); sesije se ne čuvaju
+  'testiranja', 'ulasci', 'podesavanja'];   // 16.12.2026 – odeljenja i testiranja (migracija 007); sesije se ne čuvaju
 const DANA = 30;
 
 // 12.12.2026 – brisanje kopija starijih od 30 dana (po datumu izmene fajla)

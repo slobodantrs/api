@@ -77,7 +77,8 @@ function csvPolje(v) {
 
 // 15.12.2026 – u statistici po pitanju važi nastavnikova ocena (bar pola poena = tačno); opisni odgovor koji
 // učenik nije procenio ne računa se dok ga nastavnik ne oceni
-const TACNO = '(CASE WHEN o.nastavnik_poeni IS NULL THEN o.tacno ELSE o.nastavnik_poeni * 2 >= o.poeni END)';
+// 16.12.2026 – i delimično bodovan odgovor (osvojeno) računa se kao tačan ako ima bar pola poena; ranije samo nastavnik_poeni
+const TACNO = '(CASE WHEN coalesce(o.nastavnik_poeni, o.osvojeno) IS NULL THEN o.tacno ELSE coalesce(o.nastavnik_poeni, o.osvojeno) * 2 >= o.poeni END)';
 const PROCENJENO = '(NOT o.ceka OR o.nastavnik_poeni IS NOT NULL)';
 // konačan rezultat: nastavnikova ocena ako postoji, inače automatska
 const PROCENAT = '(CASE WHEN p.nastavnik_poeni IS NULL THEN p.procenat ELSE 100 * p.nastavnik_poeni / p.max_poeni END)';
