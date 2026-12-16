@@ -7,7 +7,7 @@ import { proveriNadimak, proveriLozinkuPravila } from '../pravila.js';
 import {
   napraviSesiju, obrisiSesiju, obrisiSesijeKorisnika, obrisiIsteklo, postaviKolacic, obrisiKolacic
 } from '../sesije.js';
-import { traziPrijavu } from '../zastita.js';
+import { traziPrijavu, samoLicniNalog } from '../zastita.js';
 // 15.12.2026 – pristanak na čuvanje teksta odgovora (POST /saglasnost) i novi podaci u /moji-podaci (migracija 006)
 import { KOLONE_STANJA, saOznakom } from '../sadrzaj.js';
 
@@ -72,7 +72,8 @@ export function nalog({ baza, podesavanja }) {
         return lose(res, 400, 'nepotpuno', 'Upiši nadimak i lozinku.');
       }
       const { rows } = await baza.query(
-        'SELECT id, nadimak, uloga, lozinka_hes FROM korisnici WHERE lower(nadimak) = lower($1)',
+        // 16.12.2026 – nalozi odeljenja nemaju lozinku i ne ulaze ovuda (isti odgovor kao za nepostojeći nadimak)
+        'SELECT id, nadimak, uloga, lozinka_hes FROM korisnici WHERE lower(nadimak) = lower($1) AND NOT dodeljen',
         [nadimak.trim()]
       );
       const k = rows[0];
@@ -97,12 +98,13 @@ export function nalog({ baza, podesavanja }) {
   // ko je prijavljen (sajt ovim proverava da li da prikaže „Prijavi se“ ili nadimak)
   r.get('/ja', (req, res) => {
     if (!req.korisnik) return res.json({ korisnik: null });
-    const { id, nadimak, uloga } = req.korisnik;
+    const { id, nadimak, uloga, testiranje } = req.korisnik;
     // 15.12.2026 – i da li je dozvolio čuvanje teksta odgovora (sajt po tome zna da li da traži dozvolu)
-    res.json({ korisnik: { id, nadimak, uloga }, saglasan_odgovori: !!req.korisnik.saglasan_odgovori });
+    // 16.12.2026 – i testiranje (null kod obične prijave)
+    res.json({ korisnik: { id, nadimak, uloga }, saglasan_odgovori: testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori, testiranje });
   });
 
-  r.post('/lozinka', traziPrijavu, async (req, res, dalje) => {
+  r.post('/lozinka', traziPrijavu, samoLicniNalog, async (req, res, dalje) => {
     try {
       const { stara, nova } = req.body || {};
       const { rows: [k] } = await baza.query('SELECT lozinka_hes FROM korisnici WHERE id = $1', [req.korisnik.id]);
@@ -169,7 +171,7 @@ export function nalog({ baza, podesavanja }) {
   });
 
   // brisanje naloga: briše nalog, sesije i sve rezultate (ON DELETE CASCADE); traži lozinku kao potvrdu
-  r.delete('/', traziPrijavu, async (req, res, dalje) => {
+  r.delete('/', traziPrijavu, samoLicniNalog, async (req, res, dalje) => {
     try {
       const { lozinka } = req.body || {};
       const { rows: [k] } = await baza.query('SELECT lozinka_hes, uloga FROM korisnici WHERE id = $1', [req.korisnik.id]);

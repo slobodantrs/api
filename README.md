@@ -12,6 +12,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 - **Faza 3 – rezultati i admin pregled:** servis gotov (10.12.2026), 48 testova; na sajtu `/python_osnove_test` čuva rezultat, admin strana `/admin_testovi`.
 - **Tehnikavozila.com (11.12.2026):** polje `sajt` uz test (migracija `004_sajt_testa.sql`: `svetprogramiranja`, `tehnikavozila`, `simulacije`), sajt se izvodi iz zaglavlja Origin, admin filteri po sajtu; 54 testa. Strane `/prijava` i `/moj_nalog` na tehnikavozila.com zovu `https://api.tehnikavozila.com`.
 - **Slanje testa i ocenjivanje (15.12.2026):** migracija `006_slanje_i_ocenjivanje.sql`; učenik uz pristanak čuva i odgovore, otvara svoj test i šalje ga nastavniku, admin ocenjuje; strane na tehnikavozila.com (`/moj_nalog`, `/admin_testovi`); 76 testova. Prenos na druga dva sajta: kraj `docs/kako_je_napravljen.md`.
+- **Odeljenja i testiranja (16.12.2026):** migracija `007_odeljenja_i_testiranja.sql`; učenik ulazi brojem i zajedničkom šifrom i predaje samo taj test, admin prati uživo; strane na tehnikavozila.com; 90 testova
 
 ## Adrese
 | Adresa | Šta vraća |

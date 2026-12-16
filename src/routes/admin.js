@@ -49,6 +49,9 @@ function filteriPokusaja(upit) {
     if (broj) dodaj('p.id = ?', broj);
     else uslovi.push('false');   // neispravan ID: prazan spisak, a ne svi testovi
   }
+  // 16.12.2026 – jedno testiranje ili celo odeljenje (migracija 007)
+  if (/^[1-9]\d{0,14}$/.test(upit.testiranje_id || '')) dodaj('p.testiranje_id = ?', Number(upit.testiranje_id));
+  if (/^[1-9]\d{0,14}$/.test(upit.odeljenje_id || '')) dodaj('p.korisnik_id IN (SELECT korisnik_id FROM clanstva WHERE grupa_id = ?)', Number(upit.odeljenje_id));
   if (DATUM.test(upit.od || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date >= ?::date", upit.od);
   if (DATUM.test(upit.do || '')) dodaj("(p.zavrseno AT TIME ZONE 'Europe/Belgrade')::date <= ?::date", upit.do);
   return { gde: uslovi.length ? 'WHERE ' + uslovi.join(' AND ') : '', vrednosti };
@@ -57,7 +60,8 @@ function filteriPokusaja(upit) {
 const UPIT_POKUSAJA = `
   SELECT p.id, p.korisnik_id, coalesce(k.nadimak, '(anonimno)') AS nadimak, t.sajt, t.oznaka AS test, t.naslov, t.jezik, t.verzija,
          coalesce(t.oblast, t.naslov) AS oblast,
-         p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena, ${KOLONE_STANJA}
+         p.zavrseno, p.trajanje_s, p.poeni, p.max_poeni, p.procenat, p.ocena,
+         p.testiranje_id, (SELECT x.naziv FROM testiranja x WHERE x.id = p.testiranje_id) AS testiranje, ${KOLONE_STANJA}
     FROM pokusaji p
     JOIN testovi t ON t.id = p.test_id
     LEFT JOIN korisnici k ON k.id = p.korisnik_id`;
@@ -127,7 +131,7 @@ export function admin({ baza }) {
       // 11.12.2026 – dodata kolona sajt
       const kolone = ['id', 'nadimak', 'sajt', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena',
         // 15.12.2026 – nove kolone su na kraju, da se postojeće ne pomeraju
-        'broj', 'predmet', 'smer', 'stanje', 'poslato', 'ocenjeno', 'nastavnik_poeni', 'nastavnik_ocena', 'nastavnik_komentar'];
+        'broj', 'predmet', 'smer', 'stanje', 'poslato', 'ocenjeno', 'nastavnik_poeni', 'nastavnik_ocena', 'nastavnik_komentar', 'testiranje'];   // 16.12.2026 – testiranje
       const tekst = '\uFEFF' + [kolone.join(';'), ...rows.map(saOznakom).map((red) => kolone.map((k) => csvPolje(red[k])).join(';'))].join('\r\n') + '\r\n';
       res.set('Content-Type', 'text/csv; charset=utf-8');
       res.set('Content-Disposition', 'attachment; filename="pokusaji.csv"');
@@ -281,7 +285,7 @@ export function admin({ baza }) {
     try {
       const trazi = typeof req.query.trazi === 'string' ? req.query.trazi.trim().slice(0, 30) : '';
       const { rows } = await baza.query(
-        `SELECT k.id, k.nadimak, k.uloga, k.kreiran, k.poslednja_prijava,
+        `SELECT k.id, k.nadimak, k.uloga, k.dodeljen, k.kreiran, k.poslednja_prijava,
                 (SELECT count(*)::int FROM pokusaji p WHERE p.korisnik_id = k.id) AS broj_pokusaja
            FROM korisnici k
           WHERE $1 = '' OR lower(k.nadimak) LIKE '%' || lower($1) || '%'
@@ -298,8 +302,9 @@ export function admin({ baza }) {
     try {
       const id = idIzPutanje(req);
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj korisnika.');
-      const { rows: [k] } = await baza.query('SELECT id, nadimak FROM korisnici WHERE id = $1', [id]);
+      const { rows: [k] } = await baza.query('SELECT id, nadimak, dodeljen FROM korisnici WHERE id = $1', [id]);
       if (!k) return lose(res, 404, 'ne_postoji', 'Korisnik ne postoji.');
+      if (k.dodeljen) return lose(res, 409, 'nalog_odeljenja', 'Nalog odeljenja nema lozinku; učenik ulazi šifrom testiranja.');   // 16.12.2026
       const nova = req.body?.nova_lozinka;
       const g = proveriLozinkuPravila(nova, k.nadimak);
       if (g) return lose(res, 400, 'losa_lozinka', g);

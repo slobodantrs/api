@@ -13,10 +13,11 @@ function scryptAsync(lozinka, so, n, r, p) {
   });
 }
 
-export async function hesirajLozinku(lozinka) {
+// 16.12.2026 – n: blaži heš za kratkotrajnu šifru testiranja (routes/odeljenja.js); lozinke uvek koriste N
+export async function hesirajLozinku(lozinka, n = N) {
   const so = randomBytes(16);
-  const kljuc = await scryptAsync(lozinka, so, N, R, P);
-  return `scrypt$${N}$${R}$${P}$${so.toString('base64url')}$${kljuc.toString('base64url')}`;
+  const kljuc = await scryptAsync(lozinka, so, n, R, P);
+  return `scrypt$${n}$${R}$${P}$${so.toString('base64url')}$${kljuc.toString('base64url')}`;
 }
 
 export async function proveriLozinku(lozinka, zapis) {

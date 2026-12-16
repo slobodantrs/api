@@ -22,15 +22,29 @@ export function ucitajKorisnika(baza) {
   };
 }
 
+// 16.12.2026 – sesija testiranja (ulazak sa zajedničkom šifrom) ovde NE prolazi: pod tuđim brojem bi se videle tuđe ocene
 export function traziPrijavu(req, res, dalje) {
   if (!req.korisnik) return res.status(401).json({ greska: 'nije_prijavljen', poruka: 'Prvo se prijavi.' });
+  if (req.korisnik.testiranje) return res.status(403).json({ greska: 'samo_testiranje', poruka: 'Za vreme testiranja možeš samo da radiš izabrani test.' });
+  dalje();
+}
+
+// 16.12.2026 – jedino za rutu kojom se predaje test
+export function traziPrijavuIliTestiranje(req, res, dalje) {
+  if (!req.korisnik) return res.status(401).json({ greska: 'nije_prijavljen', poruka: 'Prvo se prijavi.' });
+  dalje();
+}
+
+// 16.12.2026 – nalog koji je dodelio nastavnik: lozinku i brisanje vodi nastavnik
+export function samoLicniNalog(req, res, dalje) {
+  if (req.korisnik?.dodeljen) return res.status(403).json({ greska: 'dodeljen_nalog', poruka: 'Ovaj nalog vodi tvoj nastavnik. Za promenu ili brisanje obrati se nastavniku.' });
   dalje();
 }
 
 export function traziUlogu(...uloge) {
   return (req, res, dalje) => {
     if (!req.korisnik) return res.status(401).json({ greska: 'nije_prijavljen', poruka: 'Prvo se prijavi.' });
-    if (!uloge.includes(req.korisnik.uloga)) return res.status(403).json({ greska: 'zabranjeno', poruka: 'Nemaš pravo na ovo.' });
+    if (req.korisnik.testiranje || !uloge.includes(req.korisnik.uloga)) return res.status(403).json({ greska: 'zabranjeno', poruka: 'Nemaš pravo na ovo.' });
     dalje();
   };
 }

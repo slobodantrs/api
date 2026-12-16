@@ -27,10 +27,13 @@ export function ucitajPodesavanja(env = process.env) {
     dozvoljeniDomeni: dodatni.length ? dodatni : [...PODRAZUMEVANI_DOMENI, ...(razvoj ? LOKALNI_DOMENI : [])],
     databaseUrl: env.DATABASE_URL || '',
     // koliko zahteva u minuti sme jedna adresa (zaštita od zatrpavanja)
-    zahtevaUMinuti: Number(env.RATE_LIMIT_PER_MINUTE) || 100,
+    // 16.12.2026 – 400 (ranije 100): ceo razred izlazi preko iste adrese škole i na početku testiranja ulazi u istom minutu
+    zahtevaUMinuti: Number(env.RATE_LIMIT_PER_MINUTE) || 400,
     // 10.12.2026 – faza 2: neuspešne prijave za isti nadimak (15 min) i novi nalozi sa iste adrese (sat)
     pokusajaPrijave: Number(env.LOGIN_ATTEMPTS_PER_15_MIN) || 10,
     registracijaNaSat: Number(env.REGISTRATIONS_PER_HOUR) || 60,
+    // 16.12.2026 – ukupno pogrešnih šifara za jedno testiranje u 15 minuta
+    pogresnihSifara: Number(env.TEST_PASSWORD_ATTEMPTS_PER_15_MIN) || 300,
     verzija: env.RENDER_GIT_COMMIT ? env.RENDER_GIT_COMMIT.slice(0, 7) : 'lokalno'
   };
 }

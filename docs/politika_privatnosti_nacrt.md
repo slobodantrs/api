@@ -123,3 +123,13 @@ The connection is encrypted (HTTPS), passwords are stored only as hashes, login 
 If this policy changes, the new version is published on this page with a date. For bigger changes (e.g. new kinds of data) we will ask for consent again.
 
 Date: **[FILL IN publication date]**
+
+## Testiranje odeljenja *(16.12.2026)*
+
+Nastavnik može da otvori testiranje za svoje odeljenje. Učenik tada ne pravi nalog: na strani Prijava bira odeljenje i svoj broj i upisuje šifru koju je nastavnik rekao. Nalog za taj broj (npr. `M46_2026_ucenik7`) napravio je i vodi ga nastavnik.
+
+- **Šta čuvamo:** odeljenje, broj, vreme ulaska i rezultat testa, koji se odmah predaje nastavniku. Tekst odgovora čuvamo samo ako to dozvolite pri ulasku; dozvola nije obavezna.
+- **Ko je koji broj** zna samo nastavnik. Spisak imena se ne upisuje u sajt ni u servis.
+- **Kolačić** `sp_sesija` u ovom slučaju važi samo za taj test: prestaje predajom testa, zatvaranjem pregledača ili zatvaranjem testiranja, a najkasnije posle 12 sati.
+- **Koliko dugo:** dok nastavnik ne obriše odeljenje; tada se brišu svi njegovi nalozi, rezultati i odgovori (iz rezervnih kopija najkasnije za 30 dana). Nalog kroz koji niko nije ušao 2 godine briše se automatski.
+- **Vaša prava:** učenik ne može sam da promeni ni obriše ovaj nalog. Za uvid, ispravku, povlačenje dozvole ili brisanje obratite se nastavniku ili nam pišite i navedite odeljenje, test i broj.

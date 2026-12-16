@@ -11,6 +11,8 @@ export function proveriNadimak(nadimak) {
   const n = nadimak.trim();
   if (!NADIMAK.test(n)) return 'Nadimak mora imati 3–30 znakova: slova, cifre, _ . - (bez razmaka).';
   if (REZERVISANI.has(n.toLowerCase())) return 'Taj nadimak nije dozvoljen. Izaberi drugi.';
+  // 16.12.2026 – oblik rezervisan za naloge odeljenja (M46_2026_ucenik7)
+  if (/_\d{4}_ucenik\d+$/i.test(n)) return 'Taj nadimak nije dozvoljen. Izaberi drugi.';
   return null;
 }
 

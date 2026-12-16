@@ -292,6 +292,23 @@ Uz to: `scripts/backup.js` kopira i tabelu `sadrzaji` (tabelu koja još ne posto
 
 **Poznato ograničenje:** tačnost, samoprocenu i „tačan odgovor“ u snimku šalje pregledač učenika. Servis ne zna pitanja, pa to ne može da proveri. Naziv, predmet i smer testa u katalogu su iz poslednjeg poslatog rezultata.
 
+# Odeljenja i testiranja (16.12.2026, koraci 39–46)
+
+Opis za vlasnika, sa spiskom ruta: `C:\websites\motorna_vozila\doc\a16_odeljenja_i_testiranja_kako_je_programirano.md`.
+
+| # | Fajl | Šta i zašto |
+|---|---|---|
+| 39 | `migrations/007_odeljenja_i_testiranja.sql` | `korisnici.dodeljen`, godina i smer odeljenja, broj učenika, tabele `testiranja` i `ulasci`; samo dodavanje |
+| 40 | `src/lozinke.js` | jačina heša je parametar: šifra testiranja živi nekoliko sati, a ceo razred ulazi u istom minutu |
+| 41 | `src/config.js`, `.env.example` | opšta granica 400 zahteva u minutu (ceo razred ima jednu adresu) i granica pogrešnih šifara po testiranju |
+| 42 | `src/sesije.js`, `src/zastita.js` | sesija vezana za testiranje: `traziPrijavu` je odbija, `traziPrijavuIliTestiranje` prima; `samoLicniNalog` čuva dodeljene naloge |
+| 43 | `src/routes/odeljenja.js` | odeljenja, testiranja, ulazak, pregled uživo, oslobađanje |
+| 44 | `src/routes/rezultati.js` | predaja testa: samo taj test, jednom, odmah poslat |
+| 45 | `src/routes/admin.js`, `src/routes/nalog.js`, `scripts/backup.js` | filteri i CSV kolona `testiranje`, `/ja` vraća testiranje, kopija obuhvata nove tabele |
+| 46 | `test/odeljenja.test.js` | 14 testova: prava, istovremeni ulazak, granice šifara, predaja, oslobađanje, brisanje, dnevnik |
+
+Nova ruta za učenike je podrazumevano zatvorena za sesiju testiranja. Ako treba da je koristi, mora izričito da dobije `traziPrijavuIliTestiranje`.
+
 ## Kako ovo preneti na svetprogramiranja i simulacije
 Servis se **ne menja**: rute, baza i oznake (`SP-`, `SIM-`) su zajedničke. Uzor za sve fajlove je `C:\websites\motorna_vozila`. Dok se prenos ne uradi, stari sajt radi kao i do sada.
 

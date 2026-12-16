@@ -9,11 +9,12 @@ export const TRAJANJE_DANA = 30;
 
 const hes = token => createHash('sha256').update(token).digest('hex');
 
-export async function napraviSesiju(baza, korisnikId) {
+// 16.12.2026 – testiranjeId i sati: sesija učenika u testiranju (kraća, sme samo da preda taj test)
+export async function napraviSesiju(baza, korisnikId, { testiranjeId = null, sati = TRAJANJE_DANA * 24 } = {}) {
   const token = randomBytes(32).toString('base64url');
   await baza.query(
-    `INSERT INTO sesije (token_hes, korisnik_id, istice) VALUES ($1, $2, now() + make_interval(days => $3))`,
-    [hes(token), korisnikId, TRAJANJE_DANA]
+    `INSERT INTO sesije (token_hes, korisnik_id, istice, testiranje_id) VALUES ($1, $2, now() + make_interval(hours => $3), $4)`,
+    [hes(token), korisnikId, sati, testiranjeId]
   );
   return token;
 }
@@ -21,12 +22,24 @@ export async function napraviSesiju(baza, korisnikId) {
 export async function korisnikZaToken(baza, token) {
   if (!token || token.length > 100) return null;
   const { rows } = await baza.query(
-    `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori
+    // 16.12.2026 – sesija testiranja važi samo dok je testiranje otvoreno i broj zauzet (nastavnik ga nije oslobodio)
+    `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori, k.dodeljen,
+            t.id AS testiranje_id, t.test, t.sajt, t.naslov, g.naziv AS odeljenje, g.smer, c.broj,
+            u.saglasan_odgovori AS saglasan_u_testiranju, u.pokusaj_id IS NOT NULL AS predat
        FROM sesije s JOIN korisnici k ON k.id = s.korisnik_id
-      WHERE s.token_hes = $1 AND s.istice > now()`,
+       LEFT JOIN testiranja t ON t.id = s.testiranje_id
+       LEFT JOIN grupe g ON g.id = t.grupa_id
+       LEFT JOIN ulasci u ON u.testiranje_id = t.id AND u.korisnik_id = k.id
+       LEFT JOIN clanstva c ON c.grupa_id = g.id AND c.korisnik_id = k.id
+      WHERE s.token_hes = $1 AND s.istice > now()
+        AND (s.testiranje_id IS NULL OR (t.otvoreno_do > now() AND u.korisnik_id IS NOT NULL))`,
     [hes(token)]
   );
-  return rows[0] || null;
+  if (!rows[0]) return null;
+  const { testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_u_testiranju, predat, ...korisnik } = rows[0];
+  korisnik.testiranje = testiranje_id
+    ? { id: testiranje_id, test, sajt, naslov, odeljenje, smer, broj, saglasan_odgovori: saglasan_u_testiranju, predat } : null;
+  return korisnik;
 }
 
 export async function obrisiSesiju(baza, token) {
@@ -59,8 +72,9 @@ function opcijeKolacica(podesavanja) {
   return { httpOnly: true, secure: !podesavanja.razvoj, sameSite: 'lax', path: '/' };
 }
 
-export function postaviKolacic(res, token, podesavanja) {
-  res.cookie(IME_KOLACICA, token, { ...opcijeKolacica(podesavanja), maxAge: TRAJANJE_DANA * 24 * 3600 * 1000 });
+// 16.12.2026 – doZatvaranja: kolačić nestaje kada se zatvori pregledač (testiranje na školskom računaru)
+export function postaviKolacic(res, token, podesavanja, { doZatvaranja = false } = {}) {
+  res.cookie(IME_KOLACICA, token, { ...opcijeKolacica(podesavanja), ...(doZatvaranja ? {} : { maxAge: TRAJANJE_DANA * 24 * 3600 * 1000 }) });
 }
 
 export function obrisiKolacic(res, podesavanja) {

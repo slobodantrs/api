@@ -3,7 +3,7 @@
 // Test se sam upisuje u katalog (tabela testovi) po oznaci i verziji; procenat i ocenu računa servis.
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { traziPrijavu } from '../zastita.js';
+import { traziPrijavu, traziPrijavuIliTestiranje } from '../zastita.js';
 // 15.12.2026 – snimak odgovora, slanje nastavniku i pregled sopstvenog testa (migracija 006):
 // GET /v1/rezultati/:id (samo svoj), POST /v1/rezultati/:id/posalji; POST / prima i predmet, smer, kljuc, sadrzaj, odgovori[].ceka
 import {
@@ -81,13 +81,18 @@ export function rezultati({ baza }) {
     message: { greska: 'previse_rezultata', poruka: 'Previše sačuvanih rezultata. Pokušaj kasnije.' }
   });
 
-  r.post('/', traziPrijavu, ogranicenje, async (req, res, dalje) => {
+  // 16.12.2026 – i učenik u testiranju: samo test iz tog testiranja, jednom; test je odmah i poslat nastavniku
+  r.post('/', traziPrijavuIliTestiranje, ogranicenje, async (req, res, dalje) => {
     try {
       const b = req.body || {};
       if (typeof b.test !== 'string' || !OZNAKA.test(b.test)) return lose(res, 'los_test', 'Neispravna oznaka testa.');
       const verzija = Number.isInteger(b.verzija) && b.verzija >= 1 && b.verzija <= 1000 ? b.verzija : 1;
       const jezik = b.jezik === 'en' ? 'en' : 'sr';
       const sajt = odrediSajt(req.headers.origin, b.sajt);   // 11.12.2026 – ranije: iz tela zahteva (b.sajt)
+      const testiranje = req.korisnik.testiranje;
+      if (testiranje && (testiranje.test !== b.test || testiranje.sajt !== sajt)) {
+        return res.status(403).json({ greska: 'drugi_test', poruka: `Prijavljen/a si samo za test „${testiranje.naslov}“.` });
+      }
       const naslov = typeof b.naslov === 'string' && b.naslov.trim() ? b.naslov.trim().slice(0, 200) : b.test;
       // 11.12.2026 – oblast testa i nazivi tema (za admin pregled po temama); oba nisu obavezna
       const oblast = typeof b.oblast === 'string' && b.oblast.trim() ? b.oblast.trim().slice(0, 80) : null;
@@ -123,7 +128,7 @@ export function rezultati({ baza }) {
 
       // 15.12.2026 – snimak se čuva samo uz pristanak učenika; bez njega (ili kad je prevelik) čuva se rezultat kao i do sada
       const snimak = b.sadrzaj === undefined ? { razlog: 'nema' } : procitajSadrzaj(b.sadrzaj, vidjeno);
-      const saglasan = !!req.korisnik.saglasan_odgovori;
+      const saglasan = testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori;
       const pitanja = saglasan ? snimak.pitanja : null;
 
       const maxPoeni = broj(b.max_poeni);
@@ -137,6 +142,13 @@ export function rezultati({ baza }) {
       const trajanje = Number.isInteger(b.trajanje_s) && b.trajanje_s >= 0 && b.trajanje_s <= 7 * 24 * 3600 ? b.trajanje_s : null;
 
       const sacuvano = await baza.uTransakciji(async (q) => {
+        // 16.12.2026 – red ulaska je zaključan do kraja: dva istovremena zahteva ne mogu oba da predaju test
+        let ulazak = null;
+        if (testiranje) {
+          const { rows: [u] } = await q('SELECT pokusaj_id FROM ulasci WHERE testiranje_id = $1 AND korisnik_id = $2 FOR UPDATE', [testiranje.id, req.korisnik.id]);
+          if (!u) return { greska: 401 };   // nastavnik je u međuvremenu oslobodio broj
+          ulazak = u;
+        }
         // 15.12.2026 – ista izrada poslata ponovo (prekid veze, pristanak dat posle čuvanja): vraća se postojeći zapis.
         // Dopunjava se samo snimak koji nedostaje, i to dok test nije poslat ni ocenjen; poeni se ne menjaju.
         if (kljuc) {
@@ -150,9 +162,11 @@ export function rezultati({ baza }) {
           if (vec) {
             const dopuni = pitanja && !vec.ima && !vec.poslato && !vec.ocenjeno;
             if (dopuni) await upisiSnimak(q, req.korisnik.id, vec.id, pitanja);
+            if (testiranje && String(ulazak.pokusaj_id) !== String(vec.id)) return { greska: 409 };   // 16.12.2026 – isti test iz ranijeg ulaska
             return { ...vec, postoji: true, snimak: vec.ima || !!dopuni };
           }
         }
+        if (ulazak?.pokusaj_id) return { greska: 409 };   // 16.12.2026 – test je već predat
         const { rows: [t] } = await q(
           // 11.12.2026 – i oblast i nazivi tema (migracija 005); postojeća vrednost ostaje ako nova nije poslata
           `INSERT INTO testovi (oznaka, verzija, sajt, jezik, naslov, broj_pitanja, oblast, teme, predmet, smer)
@@ -168,6 +182,10 @@ export function rezultati({ baza }) {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, zavrseno`,
           [req.korisnik.id, t.id, trajanje, poeni, maxPoeni, procenat, ocena, skala.join(','), kljuc]
         );
+        if (testiranje) {   // 16.12.2026
+          await q('UPDATE pokusaji SET testiranje_id = $2, poslato = now(), smer = $3 WHERE id = $1', [p.id, testiranje.id, testiranje.smer]);
+          await q('UPDATE ulasci SET pokusaj_id = $3 WHERE testiranje_id = $1 AND korisnik_id = $2', [testiranje.id, req.korisnik.id, p.id]);
+        }
         for (const o of redovi) {
           await q('INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni, ceka) VALUES ($1, $2, $3, $4, $5, $6)',
             [p.id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka]);
@@ -176,6 +194,8 @@ export function rezultati({ baza }) {
         return { ...p, sajt, poeni, max_poeni: maxPoeni, procenat, ocena, snimak: !!pitanja };
       });
 
+      if (sacuvano.greska === 401) return res.status(401).json({ greska: 'nije_prijavljen', poruka: 'Nastavnik je oslobodio tvoj broj. Uđi ponovo u testiranje.' });
+      if (sacuvano.greska === 409) return res.status(409).json({ greska: 'vec_predato', poruka: 'Test pod ovim brojem je već predat.' });
       // 11.12.2026 – u odgovoru i sajt (ON CONFLICT iznad: 11.12.2026 – jedinstveno po sajtu, oznaci i verziji)
 // 15.12.2026 – i oznaka (TV-000123), da li je snimak sačuvan i da li treba pristanak; ranije: { id, zavrseno, sajt, poeni, max_poeni, procenat, ocena }
       res.status(sacuvano.postoji ? 200 : 201).json({
@@ -184,7 +204,8 @@ export function rezultati({ baza }) {
           poeni: Number(sacuvano.poeni), max_poeni: Number(sacuvano.max_poeni), procenat: Number(sacuvano.procenat), ocena: sacuvano.ocena
         },
         odgovori_sacuvani: sacuvano.snimak,
-        treba_saglasnost: !!snimak.pitanja && !saglasan
+        treba_saglasnost: !!snimak.pitanja && !saglasan && !testiranje,
+        ...(testiranje ? { predato: true } : {})   // 16.12.2026
       });
     } catch (g) { dalje(g); }
   });
