@@ -13,6 +13,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 - **Tehnikavozila.com (11.12.2026):** polje `sajt` uz test (migracija `004_sajt_testa.sql`: `svetprogramiranja`, `tehnikavozila`, `simulacije`), sajt se izvodi iz zaglavlja Origin, admin filteri po sajtu; 54 testa. Strane `/prijava` i `/moj_nalog` na tehnikavozila.com zovu `https://api.tehnikavozila.com`.
 - **Slanje testa i ocenjivanje (15.12.2026):** migracija `006_slanje_i_ocenjivanje.sql`; učenik uz pristanak čuva i odgovore, otvara svoj test i šalje ga nastavniku, admin ocenjuje; strane na tehnikavozila.com (`/moj_nalog`, `/admin_testovi`); 76 testova. Prenos na druga dva sajta: kraj `docs/kako_je_napravljen.md`.
 - **Odeljenja i testiranja (16.12.2026):** migracija `007_odeljenja_i_testiranja.sql`; učenik ulazi brojem i zajedničkom šifrom i predaje samo taj test, admin prati uživo; strane na tehnikavozila.com; 90 testova
+- **Nalozi nastavnika (17.12.2026):** migracija `011_nastavnici.sql` (škole, podaci i ograničenja nastavnika, kodovi za ulaz, dnevnik admina); admin pravi nastavnika i daje kod, nastavnik bira lozinku na `/aktivacija`; nastavnik vidi samo svoja odeljenja i rezultate iz svojih testiranja, samo na svom sajtu; 108 testova. Plan: `svetprogramiranja/docs/nalozi_nastavnika_plan.md`
 - **Podešavanja i delimično bodovanje (16.12.2026):** migracija `008_podesavanja_i_bodovanje.sql`; ko vidi odgovore za nastavnike i kako se boduju pitanja sa više tačnih odgovora; 96 testova
 
 ## Adrese
@@ -50,6 +51,13 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `POST /v1/admin/testiranja`, polje `vreme_min` | ograničeno vreme po učeniku, 1–240 minuta ili `null`; učenik dobija `preostalo_s` uz ulazak i u `GET /v1/nalog/ja`; admin vidi `zapoceto` i `zavrseno` (migracija 009, 16.12.2026) |
 | `GET /v1/admin/odeljenja?sajt=` | 17.12.2026 (migracija 010, kolona `grupe.sajt`): odeljenja tog sajta, odeljenja bez sajta i ona sa testiranjem na tom sajtu; brojevi testiranja i rezultata samo za taj sajt (`ukupno_testova` sa svih); `POST /v1/admin/odeljenja` upisuje sajt iz porekla |
 | `GET /v1/admin/testiranja?sajt=` | `tehnikavozila`, `svetprogramiranja` ili `simulacije`: samo testiranja tog sajta (admin panel svakog sajta); bez filtera sva. Odeljenja su zajednička (17.12.2026) |
+| `GET/POST /v1/admin/skole`, `PATCH /v1/admin/skole/:id` | admin: škole (naziv, mesto, vrsta `osnovna`/`srednja`) (17.12.2026) |
+| `GET /v1/admin/nastavnici?sajt=`, `POST /v1/admin/nastavnici` | admin: nastavnici sajta; novi nastavnik (`nadimak`, `ime`, `eposta`, `skola_id`, `predmet`, `vazi_do`, `ogranicenja`, `provera`) vraća jednokratni `kod` (7 dana); najviše 10 po sajtu (17.12.2026) |
+| `PATCH /v1/admin/nastavnici/:id`, `POST …/:id/kod`, `DELETE …/:id` | admin: izmena (stanje `aktivan`/`pauziran`, važi do, ograničenja …); novi kod (stara lozinka i sesije prestaju); brisanje uz `potvrda` = nadimak i `odeljenja` = `obrisi`/`prenesi` (17.12.2026) |
+| `GET /v1/admin/dnevnik`, `GET /v1/admin/baza` | admin: dnevnik admin radnji (godinu dana, bez podataka učenika); zauzeće baze (`DATABASE_LIMIT_MB`, podrazumevano 512; upozorenje 70 %, kod 85 % nastavnik ne pravi odeljenja ni testiranja) (17.12.2026) |
+| `GET /v1/admin/moj-pregled` | admin i nastavnik: ograničenja, iskorišćenost, škola, zauzeće baze (17.12.2026) |
+| `POST /v1/nalog/aktivacija` | nastavnik: `nadimak`, `kod`, `lozinka` (bar 10 znakova), `prihvatam`; posle toga je prijavljen (17.12.2026) |
+| Nastavnik u `/v1/admin/…` | rute za odeljenja, testiranja, pokušaje, ocenu, CSV, pregled i statistiku rade i za nastavnika, ali samo sa njegovim podacima (tuđe = 404); „Korisnici“ i „Podešavanja“ samo admin; nalog mora biti aktivan i važeći, a zahtev sa njegovog sajta (17.12.2026) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.
 

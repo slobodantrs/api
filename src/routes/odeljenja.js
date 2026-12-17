@@ -10,6 +10,8 @@ import { napraviSesiju, obrisiSesiju, postaviKolacic, preostaloSql } from '../se
 import { oznakaPokusaja, tekst } from '../sadrzaj.js';
 import { traziUlogu } from '../zastita.js';
 import { odrediSajt, SAJTOVI } from './rezultati.js';   // 17.12.2026 – i SAJTOVI
+// 17.12.2026 – nalozi nastavnika: ograničenja i zauzeće baze
+import { BAZA_STOP, stanjeNastavnika, zauzeceBaze } from '../nastavnici.js';
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 const ceoBroj = (v, od, doBroja) => (Number.isInteger(v) && v >= od && v <= doBroja ? v : null);
@@ -43,6 +45,7 @@ const UPIT_TESTIRANJA = `
 // ukupno_testova su svi rezultati (brisanje odeljenja briše i njih). Ranije konstanta bez sajta (isti upit, bez uslova za sajt).
 const upitOdeljenja = (sajt = 'NULL::text') => `
   SELECT g.id, g.naziv, g.kod, g.godina, g.smer, g.sajt, g.kreirana,
+         g.nastavnik_id, (SELECT n.nadimak FROM korisnici n WHERE n.id = g.nastavnik_id) AS nastavnik,   -- 17.12.2026 – vlasnik odeljenja
          (SELECT count(*)::int FROM clanstva c WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS ucenika,
          (SELECT count(*)::int FROM testiranja t WHERE t.grupa_id = g.id AND (${sajt} IS NULL OR t.sajt = ${sajt})) AS testiranja,
          (SELECT count(*)::int FROM pokusaji p JOIN clanstva c ON c.korisnik_id = p.korisnik_id JOIN testovi ts ON ts.id = p.test_id
@@ -135,10 +138,35 @@ export function odeljenja({ baza, podesavanja }) {
 
   /* ---------- admin deo ---------- */
   const admin = Router();
-  admin.use(['/odeljenja', '/testiranja'], traziUlogu('admin'));
+  // 17.12.2026 – i nastavnik, ali samo za svoja odeljenja (g.nastavnik_id); aktivan nalog i sajt proverava proveriNastavnika (v1.js)
+  // Ranije: admin.use(['/odeljenja', '/testiranja'], traziUlogu('admin'));
+  admin.use(['/odeljenja', '/testiranja'], traziUlogu('admin', 'nastavnik'));
+  // id nastavnika čija odeljenja sme da vidi; null = admin (sva odeljenja)
+  const vlasnik = (req) => (req.korisnik.uloga === 'nastavnik' ? req.korisnik.id : null);
 
-  const ucitajTestiranje = async (id) => (id ? (await baza.query(`${UPIT_TESTIRANJA} WHERE t.id = $1`, [id])).rows[0] : null);
-  const ucitajOdeljenje = async (id) => (id ? (await baza.query(`${upitOdeljenja()} AND g.id = $1`, [id])).rows[0] : null);
+  // 17.12.2026 – req: nastavnik dobija samo svoje (tuđe odeljenje ili testiranje je za njega „ne postoji“)
+  const ucitajTestiranje = async (id, req = null) => (id ? (await baza.query(
+    `${UPIT_TESTIRANJA} WHERE t.id = $1 AND ($2::bigint IS NULL OR g.nastavnik_id = $2)`, [id, req ? vlasnik(req) : null])).rows[0] : null);
+  const ucitajOdeljenje = async (id, req = null) => (id ? (await baza.query(
+    `${upitOdeljenja()} AND g.id = $1 AND ($2::bigint IS NULL OR g.nastavnik_id = $2)`, [id, req ? vlasnik(req) : null])).rows[0] : null);
+
+  // 17.12.2026 – ograničenja nastavnika; vraća poruku ili null. Za admina nema ograničenja (osim NAJVISE_UCENIKA).
+  async function prekoracenje(req, { novoOdeljenje = false, dodatnihUcenika = 0, ukupnoUOdeljenju = 0, odeljenjeId = null, novoTestiranje = false } = {}) {
+    if (!vlasnik(req)) return null;
+    if ((novoOdeljenje || novoTestiranje) && (await zauzeceBaze(baza, podesavanja)).procenat >= BAZA_STOP) {
+      return 'Baza sajta je skoro puna, pa trenutno ne mogu da se prave nova odeljenja ni testiranja. Javi se adminu.';
+    }
+    const { ogranicenja: o, iskorisceno: i } = await stanjeNastavnika(baza, req.korisnik.id);
+    if (novoOdeljenje && i.odeljenja >= o.odeljenja) return `Možeš da imaš najviše ${o.odeljenja} odeljenja. Obriši staro ili se javi adminu.`;
+    if (ukupnoUOdeljenju > o.po_odeljenju) return `U odeljenju može da bude najviše ${o.po_odeljenju} učenika.`;
+    if (i.ucenika + dodatnihUcenika > o.ucenika) return `Možeš da imaš najviše ${o.ucenika} učenika ukupno (sada ${i.ucenika}).`;
+    if (novoTestiranje) {
+      const { rows: [{ n }] } = await baza.query('SELECT count(*)::int AS n FROM testiranja WHERE grupa_id = $1', [odeljenjeId]);
+      if (n >= o.testiranja) return `U jednom odeljenju može da bude najviše ${o.testiranja} testiranja u školskoj godini.`;
+    }
+    return null;
+  }
+  const preko = (res, poruka) => lose(res, 409, 'ogranicenje', poruka);
   const nemaTestiranja = (res) => lose(res, 404, 'ne_postoji', 'Testiranje ne postoji.');
   const nemaOdeljenja = (res) => lose(res, 404, 'ne_postoji', 'Odeljenje ne postoji.');
 
@@ -161,9 +189,11 @@ export function odeljenja({ baza, podesavanja }) {
     try {
       // 17.12.2026 – ?sajt=: odeljenja tog sajta, ona bez sajta i ona koja imaju testiranje na tom sajtu; bez filtera sva
       const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : null;
+      // 17.12.2026 – nastavnik samo svoja ($2)
       const { rows } = await baza.query(
         `${upitOdeljenja('$1::text')} AND ($1::text IS NULL OR g.sajt IS NULL OR g.sajt = $1
-           OR EXISTS (SELECT 1 FROM testiranja t WHERE t.grupa_id = g.id AND t.sajt = $1)) ORDER BY g.godina DESC, g.naziv`, [sajt]);
+           OR EXISTS (SELECT 1 FROM testiranja t WHERE t.grupa_id = g.id AND t.sajt = $1))
+           AND ($2::bigint IS NULL OR g.nastavnik_id = $2) ORDER BY g.godina DESC, g.naziv`, [sajt, vlasnik(req)]);
       res.json({ odeljenja: rows });
     } catch (g) { dalje(g); }
   });
@@ -178,6 +208,8 @@ export function odeljenja({ baza, podesavanja }) {
       const koliko = ceoBroj(b.ucenika, 1, NAJVISE_UCENIKA);
       if (!koliko) return lose(res, 400, 'los_broj', `Broj učenika mora biti od 1 do ${NAJVISE_UCENIKA}.`);
       const kod = `${naziv}_${godina}`;
+      const p = await prekoracenje(req, { novoOdeljenje: true, dodatnihUcenika: koliko, ukupnoUOdeljenju: koliko });   // 17.12.2026
+      if (p) return preko(res, p);
       let id;
       try {
         id = await baza.uTransakciji(async (q) => {
@@ -199,10 +231,12 @@ export function odeljenja({ baza, podesavanja }) {
   // ukupan broj učenika posle dopune; brojevi se samo dodaju, nikad ne brišu
   admin.post('/odeljenja/:id/brojevi', async (req, res, dalje) => {
     try {
-      const o = await ucitajOdeljenje(idIz(req));
+      const o = await ucitajOdeljenje(idIz(req), req);   // 17.12.2026 – nastavnik samo svoje
       if (!o) return nemaOdeljenja(res);
       const koliko = ceoBroj(req.body?.ucenika, 1, NAJVISE_UCENIKA);
       if (!koliko || koliko < o.ucenika) return lose(res, 400, 'los_broj', `Upiši ukupan broj učenika, od ${o.ucenika} do ${NAJVISE_UCENIKA}.`);
+      const p = await prekoracenje(req, { dodatnihUcenika: koliko - o.ucenika, ukupnoUOdeljenju: koliko });   // 17.12.2026
+      if (p) return preko(res, p);
       try {
         await baza.uTransakciji(async (q) => {
           await q('SELECT id FROM grupe WHERE id = $1 FOR UPDATE', [o.id]);
@@ -219,7 +253,7 @@ export function odeljenja({ baza, podesavanja }) {
   // kraj godine: odeljenje, njegovi nalozi, testiranja i svi rezultati; potvrda je cela oznaka (M46_2026)
   admin.delete('/odeljenja/:id', async (req, res, dalje) => {
     try {
-      const o = await ucitajOdeljenje(idIz(req));
+      const o = await ucitajOdeljenje(idIz(req), req);   // 17.12.2026 – nastavnik samo svoje
       if (!o) return nemaOdeljenja(res);
       if (req.body?.potvrda !== o.kod) return lose(res, 400, 'nema_potvrde', `Za brisanje upiši ${o.kod}.`);
       await baza.uTransakciji(async (q) => {
@@ -236,7 +270,8 @@ export function odeljenja({ baza, podesavanja }) {
       // 17.12.2026 – ?sajt=: panel svakog sajta vidi samo svoja testiranja (odeljenja su zajednička); bez filtera sva
       const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : null;
       const { rows } = await baza.query(
-        `${UPIT_TESTIRANJA} WHERE ($1::text IS NULL OR t.sajt = $1) ORDER BY ${OTVORENO} DESC, t.napravljeno DESC, t.id DESC LIMIT 200`, [sajt]);
+        `${UPIT_TESTIRANJA} WHERE ($1::text IS NULL OR t.sajt = $1) AND ($2::bigint IS NULL OR g.nastavnik_id = $2)
+          ORDER BY ${OTVORENO} DESC, t.napravljeno DESC, t.id DESC LIMIT 200`, [sajt, vlasnik(req)]);   // 17.12.2026 – nastavnik samo svoja
       res.json({ testiranja: rows });
     } catch (g) { dalje(g); }
   });
@@ -252,7 +287,7 @@ export function odeljenja({ baza, podesavanja }) {
   admin.post('/testiranja', async (req, res, dalje) => {
     try {
       const b = req.body || {};
-      const o = await ucitajOdeljenje(ceoBroj(Number(b.odeljenje_id), 1, 1e15));
+      const o = await ucitajOdeljenje(ceoBroj(Number(b.odeljenje_id), 1, 1e15), req);   // 17.12.2026 – nastavnik samo u svom
       if (!o) return nemaOdeljenja(res);
       if (typeof b.test !== 'string' || !TEST.test(b.test)) return lose(res, 400, 'los_test', 'Izaberi test.');
       const sajt = odrediSajt(req.headers.origin, b.sajt);
@@ -268,6 +303,8 @@ export function odeljenja({ baza, podesavanja }) {
       if (vreme === null && b.vreme_min !== undefined && b.vreme_min !== null) {
         return lose(res, 400, 'lose_vreme', 'Vreme rada je od 1 do 240 minuta.');
       }
+      const p = await prekoracenje(req, { novoTestiranje: true, odeljenjeId: o.id });   // 17.12.2026
+      if (p) return preko(res, p);
       const ishod = await baza.uTransakciji(async (q) => {
         await q('SELECT id FROM grupe WHERE id = $1 FOR UPDATE', [o.id]);   // redni broj bez duplih
         const { rows: [{ n }] } = await q(
@@ -289,7 +326,7 @@ export function odeljenja({ baza, podesavanja }) {
   // pregled uživo: svaki broj, da li je ušao i da li je predao
   admin.get('/testiranja/:id', async (req, res, dalje) => {
     try {
-      const testiranje = await ucitajTestiranje(idIz(req));
+      const testiranje = await ucitajTestiranje(idIz(req), req);   // 17.12.2026 – nastavnik samo svoje
       if (!testiranje) return nemaTestiranja(res);
       const { rows } = await baza.query(
         `SELECT c.broj, k.id AS korisnik_id, k.nadimak, u.usao, u.saglasan_odgovori,
@@ -312,7 +349,13 @@ export function odeljenja({ baza, podesavanja }) {
       const sati = req.body?.sati === undefined ? 2 : ceoBroj(req.body.sati, 1, 8);
       if (!sati) return lose(res, 400, 'losi_sati', 'Testiranje može da bude otvoreno od 1 do 8 sati.');
       // 16.12.2026 – testiranje mora da bude otvoreno bar koliko traje test i još 2 minuta za slanje
-      const t = await ucitajTestiranje(idIz(req));
+      const t = await ucitajTestiranje(idIz(req), req);   // 17.12.2026 – nastavnik samo svoje
+      if (!t) return nemaTestiranja(res);
+      // 17.12.2026 – nastavnik: najviše 3 istovremeno otvorena testiranja (ovo se ne računa ako je već otvoreno)
+      if (vlasnik(req) && !t.otvoreno) {
+        const s = await stanjeNastavnika(baza, req.korisnik.id);
+        if (s.iskorisceno.otvorenih >= s.ogranicenja.otvorenih) return preko(res, `Istovremeno mogu da budu otvorena najviše ${s.ogranicenja.otvorenih} testiranja. Zatvori neko.`);
+      }
       if (t?.vreme_min && sati * 60 < t.vreme_min + 2) {
         return lose(res, 400, 'kratko_otvoreno', `Učenik ima ${t.vreme_min} minuta, pa testiranje otvori na više sati.`);
       }
@@ -326,6 +369,7 @@ export function odeljenja({ baza, podesavanja }) {
   // sesije učenika se ne brišu: ako se testiranje ponovo otvori, započet test može da se preda
   admin.post('/testiranja/:id/zatvori', async (req, res, dalje) => {
     try {
+      if (!(await ucitajTestiranje(idIz(req), req))) return nemaTestiranja(res);   // 17.12.2026 – nastavnik samo svoje
       const { rows } = await baza.query(
         'UPDATE testiranja SET otvoreno_do = least(otvoreno_do, now()) WHERE id = $1 RETURNING id', [idIz(req) || 0]);
       if (!rows.length) return nemaTestiranja(res);
@@ -335,7 +379,7 @@ export function odeljenja({ baza, podesavanja }) {
 
   admin.post('/testiranja/:id/sifra', async (req, res, dalje) => {
     try {
-      const t = await ucitajTestiranje(idIz(req));
+      const t = await ucitajTestiranje(idIz(req), req);   // 17.12.2026 – nastavnik samo svoje
       if (!t) return nemaTestiranja(res);
       const sifra = procitajSifru(req.body?.sifra, t.odeljenje, t.naziv);
       if (!sifra) return lose(res, 400, 'losa_sifra', LOSA_SIFRA);
@@ -350,6 +394,7 @@ export function odeljenja({ baza, podesavanja }) {
     try {
       const id = idIz(req), korisnik = ceoBroj(Number(req.body?.korisnik_id), 1, 1e15);
       if (!id || !korisnik) return lose(res, 400, 'nepotpuno', 'Izaberi broj učenika.');
+      if (!(await ucitajTestiranje(id, req))) return nemaTestiranja(res);   // 17.12.2026 – nastavnik samo svoje
       const oslobodjen = await baza.uTransakciji(async (q) => {
         const { rows } = await q('DELETE FROM ulasci WHERE testiranje_id = $1 AND korisnik_id = $2 RETURNING korisnik_id', [id, korisnik]);
         await q('DELETE FROM sesije WHERE testiranje_id = $1 AND korisnik_id = $2', [id, korisnik]);
@@ -364,6 +409,7 @@ export function odeljenja({ baza, podesavanja }) {
   admin.delete('/testiranja/:id', async (req, res, dalje) => {
     try {
       const id = idIz(req) || 0;
+      if (!(await ucitajTestiranje(id, req))) return nemaTestiranja(res);   // 17.12.2026 – nastavnik samo svoje
       const { rows } = await baza.query(
         `DELETE FROM testiranja t WHERE t.id = $1 AND NOT EXISTS (SELECT 1 FROM ulasci u WHERE u.testiranje_id = t.id)
             AND NOT EXISTS (SELECT 1 FROM pokusaji p WHERE p.testiranje_id = t.id) RETURNING t.id`, [id]);

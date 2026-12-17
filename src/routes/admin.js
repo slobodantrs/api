@@ -23,10 +23,14 @@ function idIzPutanje(req) {
 // 10.12.2026 – filteri za pregled pokušaja: korisnik_id (tačno), nadimak (deo), test (oznaka), od/do (datum, po beogradskom vremenu)
 // 11.12.2026 – i sajt
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-function filteriPokusaja(upit) {
+// 17.12.2026 – req: nastavnik vidi samo pokušaje iz testiranja svojih odeljenja (nikad lične vežbe učenika)
+export const SAMO_NASTAVNIKOVI = 'p.testiranje_id IN (SELECT ti.id FROM testiranja ti JOIN grupe gi ON gi.id = ti.grupa_id WHERE gi.nastavnik_id = ?)';
+const nastavnikId = (req) => (req?.korisnik?.uloga === 'nastavnik' ? req.korisnik.id : null);
+function filteriPokusaja(upit, req = null) {
   const uslovi = [];
   const vrednosti = [];
   const dodaj = (uslov, v) => { vrednosti.push(v); uslovi.push(uslov.replace('?', `$${vrednosti.length}`)); };
+  if (nastavnikId(req)) dodaj(SAMO_NASTAVNIKOVI, nastavnikId(req));
   const id = Number(upit.korisnik_id);
   if (Number.isInteger(id) && id > 0) dodaj('p.korisnik_id = ?', id);
   if (typeof upit.nadimak === 'string' && upit.nadimak.trim()) dodaj("lower(k.nadimak) LIKE '%' || lower(?) || '%'", upit.nadimak.trim().slice(0, 30));
@@ -85,7 +89,15 @@ const PROCENAT = '(CASE WHEN p.nastavnik_poeni IS NULL THEN p.procenat ELSE 100 
 
 export function admin({ baza }) {
   const r = Router();
-  r.use(traziUlogu('admin'));
+  // 17.12.2026 – i nastavnik (samo svoji rezultati, filteriPokusaja); „Korisnici“ samo admin. Ranije: r.use(traziUlogu('admin'));
+  r.use('/korisnici', traziUlogu('admin'));
+  r.use(traziUlogu('admin', 'nastavnik'));
+  // pokušaj koji nastavnik sme da vidi i oceni (admin sve)
+  async function dozvoljenPokusaj(req, id) {
+    if (!nastavnikId(req)) return true;
+    const { rows } = await baza.query(`SELECT 1 FROM pokusaji p WHERE p.id = $1 AND ${SAMO_NASTAVNIKOVI.replace('?', '$2')}`, [id, nastavnikId(req)]);
+    return rows.length > 0;
+  }
 
   // katalog testova sa brojem pokušaja i prosekom (za izbor u filteru)
   // 11.12.2026 – i sajt testa; ?sajt= samo testovi jednog sajta
@@ -100,9 +112,10 @@ export function admin({ baza }) {
                 round(avg(${PROCENAT}), 1)::float AS prosek_procenat,
                 max(p.zavrseno) AS poslednji
            FROM testovi t LEFT JOIN pokusaji p ON p.test_id = t.id
+                AND ($2::bigint IS NULL OR ${SAMO_NASTAVNIKOVI.replace('?', '$2')})   -- 17.12.2026 – nastavnik: samo njegovi
           WHERE $1 = '' OR t.sajt = $1
           GROUP BY t.id ORDER BY max(p.zavrseno) DESC NULLS LAST, t.oznaka`,
-        [sajt]
+        [sajt, nastavnikId(req)]
       );
       res.json({ testovi: rows });
     } catch (g) { dalje(g); }
@@ -111,7 +124,7 @@ export function admin({ baza }) {
   // „Ko je radio testove“: najnoviji prvi, ?strana= (po 200)
   r.get('/pokusaji', async (req, res, dalje) => {
     try {
-      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const { gde, vrednosti } = filteriPokusaja(req.query, req);   // 17.12.2026 – i req (nastavnik)
       const strana = Math.max(1, Math.min(1000, Number(req.query.strana) || 1));
       const { rows: [{ ukupno }] } = await baza.query(
         `SELECT count(*)::int AS ukupno FROM pokusaji p JOIN testovi t ON t.id = p.test_id LEFT JOIN korisnici k ON k.id = p.korisnik_id ${gde}`,
@@ -127,7 +140,7 @@ export function admin({ baza }) {
 
   r.get('/pokusaji.csv', async (req, res, dalje) => {
     try {
-      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const { gde, vrednosti } = filteriPokusaja(req.query, req);   // 17.12.2026 – i req (nastavnik)
       const { rows } = await baza.query(`${UPIT_POKUSAJA} ${gde} ORDER BY p.zavrseno DESC, p.id DESC LIMIT 50000`, vrednosti);
       // 11.12.2026 – dodata kolona sajt
       const kolone = ['id', 'nadimak', 'sajt', 'test', 'naslov', 'jezik', 'zavrseno', 'trajanje_s', 'poeni', 'max_poeni', 'procenat', 'ocena',
@@ -146,6 +159,7 @@ export function admin({ baza }) {
       const id = idIzPutanje(req);
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj pokušaja.');
       const { rows: [pokusaj] } = await baza.query(`${UPIT_POKUSAJA} WHERE p.id = $1`, [id]);
+      if (pokusaj && !(await dozvoljenPokusaj(req, id))) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');   // 17.12.2026
       if (!pokusaj) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');
       // 15.12.2026 – i stanje procene, ocena nastavnika po pitanju i snimak odgovora (null kad ga nema)
       const { rows: odgovori } = await baza.query(UPIT_ODGOVORA, [id]);
@@ -156,7 +170,7 @@ export function admin({ baza }) {
   // 15.12.2026 – koliko testova čeka ocenu (isti filteri kao /pokusaji) i koji je na redu – prvi poslat; ?osim= preskače otvoreni
   r.get('/ceka', async (req, res, dalje) => {
     try {
-      const { gde, vrednosti } = filteriPokusaja({ ...req.query, stanje: 'ceka' });
+      const { gde, vrednosti } = filteriPokusaja({ ...req.query, stanje: 'ceka' }, req);   // 17.12.2026 – i req
       const izvor = 'FROM pokusaji p JOIN testovi t ON t.id = p.test_id LEFT JOIN korisnici k ON k.id = p.korisnik_id';
       const { rows: [{ ukupno }] } = await baza.query(`SELECT count(*)::int AS ukupno ${izvor} ${gde}`, vrednosti);
       const { rows: [s] } = await baza.query(
@@ -187,6 +201,7 @@ export function admin({ baza }) {
       const id = idIzPutanje(req);
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj pokušaja.');
       const { rows: [p] } = await baza.query('SELECT id, max_poeni FROM pokusaji WHERE id = $1', [id]);
+      if (p && !(await dozvoljenPokusaj(req, id))) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');   // 17.12.2026
       if (!p) return lose(res, 404, 'ne_postoji', 'Pokušaj ne postoji.');
       const b = req.body || {};
       const uGranicama = (x, najvise) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= Number(najvise);
@@ -231,8 +246,9 @@ export function admin({ baza }) {
                 round(100.0 * sum(CASE WHEN ${TACNO} THEN 1 ELSE 0 END) / count(*), 1)::float AS procenat_tacnih
            FROM odgovori o JOIN pokusaji p ON p.id = o.pokusaj_id JOIN testovi t ON t.id = p.test_id
           WHERE t.oznaka = $1 AND ($2 = '' OR t.sajt = $2) AND ${PROCENJENO}
+            AND ($3::bigint IS NULL OR ${SAMO_NASTAVNIKOVI.replace('?', '$3')})   -- 17.12.2026 – nastavnik: samo njegovi
           GROUP BY o.pitanje ORDER BY o.pitanje`,
-        [test, sajt]
+        [test, sajt, nastavnikId(req)]
       );
       res.json({ test, sajt: sajt || null, pitanja: rows });
     } catch (g) { dalje(g); }
@@ -245,7 +261,7 @@ export function admin({ baza }) {
   //   celije    – po učeniku i temi: koliko odgovora i koliko tačnih.
   r.get('/pregled', async (req, res, dalje) => {
     try {
-      const { gde, vrednosti } = filteriPokusaja(req.query);
+      const { gde, vrednosti } = filteriPokusaja(req.query, req);   // 17.12.2026 – i req (nastavnik)
       const izvor = `FROM pokusaji p JOIN testovi t ON t.id = p.test_id JOIN korisnici k ON k.id = p.korisnik_id ${gde}`;
       const { rows: korisnici } = await baza.query(
         `SELECT k.id, k.nadimak, count(p.id)::int AS broj_pokusaja,
@@ -294,6 +310,7 @@ export function admin({ baza }) {
                   WHERE p.korisnik_id = k.id AND ($2::text IS NULL OR t.sajt = $2)) AS broj_pokusaja
            FROM korisnici k
           WHERE ($1 = '' OR lower(k.nadimak) LIKE '%' || lower($1) || '%')
+            AND k.uloga <> 'nastavnik'   -- 17.12.2026 – nastavnici su u delu „Nastavnici“
             AND ($2::text IS NULL OR k.uloga = 'admin'
               OR (k.dodeljen AND EXISTS (SELECT 1 FROM clanstva c JOIN grupe g ON g.id = c.grupa_id WHERE c.korisnik_id = k.id
                     AND (g.sajt IS NULL OR g.sajt = $2 OR EXISTS (SELECT 1 FROM testiranja ti WHERE ti.grupa_id = g.id AND ti.sajt = $2))))
@@ -312,9 +329,10 @@ export function admin({ baza }) {
     try {
       const id = idIzPutanje(req);
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj korisnika.');
-      const { rows: [k] } = await baza.query('SELECT id, nadimak, dodeljen FROM korisnici WHERE id = $1', [id]);
+      const { rows: [k] } = await baza.query('SELECT id, nadimak, dodeljen, uloga FROM korisnici WHERE id = $1', [id]);   // 17.12.2026 – i uloga
       if (!k) return lose(res, 404, 'ne_postoji', 'Korisnik ne postoji.');
       if (k.dodeljen) return lose(res, 409, 'nalog_odeljenja', 'Nalog odeljenja nema lozinku; učenik ulazi šifrom testiranja.');   // 16.12.2026
+      if (k.uloga === 'nastavnik') return lose(res, 409, 'nastavnik', 'Nastavniku daj novi kod za ulaz u delu „Nastavnici“.');   // 17.12.2026
       const nova = req.body?.nova_lozinka;
       const g = proveriLozinkuPravila(nova, k.nadimak);
       if (g) return lose(res, 400, 'losa_lozinka', g);
@@ -329,6 +347,9 @@ export function admin({ baza }) {
       const id = idIzPutanje(req);
       if (!id) return lose(res, 400, 'los_id', 'Neispravan broj korisnika.');
       if (id === req.korisnik.id) return lose(res, 409, 'sopstveni_nalog', 'Svoj nalog briši preko „Moj nalog“.');
+      // 17.12.2026 – nastavnik se briše u delu „Nastavnici“ (tamo se bira šta biva sa odeljenjima)
+      const { rows: [u] } = await baza.query('SELECT uloga FROM korisnici WHERE id = $1', [id]);
+      if (u?.uloga === 'nastavnik') return lose(res, 409, 'nastavnik', 'Nastavnika obriši u delu „Nastavnici“.');
       const { rowCount } = await baza.query('DELETE FROM korisnici WHERE id = $1', [id]);
       if (!rowCount) return lose(res, 404, 'ne_postoji', 'Korisnik ne postoji.');
       res.json({ ok: true });

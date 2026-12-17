@@ -344,3 +344,16 @@ Servis se **ne menja**: rute, baza i oznake (`SP-`, `SIM-`) su zajedničke. Uzor
 9. **Provera** – `npm run dev:memorija`, pa ceo tok: test bez prijave, registracija, slanje, ocena, pregled ocene; u odgovor upisati `<b>x</b>` i videti da ostaje običan tekst.
 
 Admin već sada na oba panela vidi rezultate sa svih sajtova, pa testovi sa svetprogramiranja mogu da se ocene i na `tehnikavozila.com/admin_testovi` (filter „Sajt“).
+
+# Nalozi nastavnika (17.12.2026, koraci 55–60)
+
+Plan i odluke vlasnika: `C:\websites\svetprogramiranja\docs\nalozi_nastavnika_plan.md`.
+
+| Korak | Fajl | Šta |
+|---|---|---|
+| 55 | `migrations/011_nastavnici.sql` | tabela `skole`; u `korisnici` ime, e-adresa, predmet, škola, `sajt`, `stanje`, `vazi_do`, `limit_*`; tabele `kodovi_za_ulaz` (samo heš) i `dnevnik_admina`; samo dodavanje |
+| 56 | `src/nastavnici.js` | podrazumevana ograničenja, kod za ulaz, zauzeće baze, `stanjeNastavnika`, `proveriNastavnika` (aktivan, važeći, svoj sajt) |
+| 57 | `src/routes/nastavnici.js` | admin: nastavnici, škole, dnevnik, baza; admin i nastavnik: `moj-pregled` |
+| 58 | `src/routes/nalog.js`, `src/sesije.js` | `POST /aktivacija`; prijava nastavnika samo na svom sajtu i dok je nalog aktivan; lozinka nastavnika bar 10 znakova; nastavnik ne briše svoj nalog sam |
+| 59 | `src/routes/odeljenja.js`, `src/routes/admin.js`, `src/routes/v1.js` | nastavnik koristi iste rute, ali samo za svoja odeljenja (`g.nastavnik_id`) i pokušaje iz svojih testiranja (`SAMO_NASTAVNIKOVI`); ograničenja i blokada kod 85 % baze |
+| 60 | `test/nastavnici.test.js` | 8 testova: samo admin, aktivacija, sajt, A ne vidi B ni lične vežbe, ograničenja, pauza/istek/novi kod, brisanje i dnevnik, unos; ukupno 108 |

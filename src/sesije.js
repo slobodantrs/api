@@ -24,6 +24,7 @@ export async function korisnikZaToken(baza, token) {
   const { rows } = await baza.query(
     // 16.12.2026 – sesija testiranja važi samo dok je testiranje otvoreno i broj zauzet (nastavnik ga nije oslobodio)
     `SELECT k.id, k.nadimak, k.uloga, k.nastavnik_odobren, k.saglasan_odgovori, k.dodeljen,
+            k.stanje, k.sajt AS sajt_naloga, (k.vazi_do < current_date) AS istekao,   -- 17.12.2026 – nalog nastavnika
             t.id AS testiranje_id, t.test, t.sajt, t.naslov, g.naziv AS odeljenje, g.smer, c.broj,
             t.redni_broj, t.otvoreno_do, t.vise_nacin, t.vise_kazna,   -- 16.12.2026 – podaci o kontrolnom i bodovanje
             t.vreme_min, ${preostaloSql('u.usao')} AS preostalo_s,

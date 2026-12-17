@@ -34,6 +34,8 @@ export function ucitajPodesavanja(env = process.env) {
     registracijaNaSat: Number(env.REGISTRATIONS_PER_HOUR) || 60,
     // 16.12.2026 – ukupno pogrešnih šifara za jedno testiranje u 15 minuta
     pogresnihSifara: Number(env.TEST_PASSWORD_ATTEMPTS_PER_15_MIN) || 300,
+    // 17.12.2026 – veličina besplatne baze u MB (zauzeće u admin panelu i zabrana novih odeljenja kod 85 %)
+    bazaMb: Number(env.DATABASE_LIMIT_MB) || 512,
     verzija: env.RENDER_GIT_COMMIT ? env.RENDER_GIT_COMMIT.slice(0, 7) : 'lokalno'
   };
 }

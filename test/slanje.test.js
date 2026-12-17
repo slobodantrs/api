@@ -72,7 +72,7 @@ test('migracija 006 na postojećim podacima: ništa se ne menja, stari pokušaj 
     await s.query('INSERT INTO pokusaji (korisnik_id, test_id, poeni, max_poeni, procenat, ocena) VALUES (1, 1, 1, 2, 50, 2)');
     await s.query("INSERT INTO odgovori (pokusaj_id, pitanje, tema, tacno, poeni) VALUES (1, 1, 'A', true, 1), (1, 2, 'B', false, 1)");
     const pre = (await s.query('SELECT id, poeni, procenat, ocena, zavrseno FROM pokusaji')).rows;
-    assert.deepEqual(await primeniMigracije(s, { log: tihLog }), ['006_slanje_i_ocenjivanje.sql', '007_odeljenja_i_testiranja.sql', '008_podesavanja_i_bodovanje.sql', '009_vreme_testiranja.sql', '010_sajt_odeljenja.sql']);   // 17.12.2026 – i 010
+    assert.deepEqual(await primeniMigracije(s, { log: tihLog }), ['006_slanje_i_ocenjivanje.sql', '007_odeljenja_i_testiranja.sql', '008_podesavanja_i_bodovanje.sql', '009_vreme_testiranja.sql', '010_sajt_odeljenja.sql', '011_nastavnici.sql']);   // 17.12.2026 – i 010 i 011
     assert.deepEqual((await s.query('SELECT id, poeni, procenat, ocena, zavrseno FROM pokusaji')).rows, pre);
     const stara = napraviAplikaciju({ podesavanja: testPodesavanja(), baza: s, log: tihLog });
     const r = await request(stara).post('/v1/nalog/registracija').set('Origin', TV).send({ nadimak: 'Admin_S', lozinka: 'tajna-lozinka-1', prihvatam: true });

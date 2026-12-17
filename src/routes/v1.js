@@ -11,6 +11,9 @@ import { odeljenja } from './odeljenja.js';
 // 16.12.2026 – podešavanja sajta (ko vidi odgovore za nastavnike)
 import { podesavanja as podesavanjaSajta } from './podesavanja.js';
 import { traziBazu, ucitajKorisnika, proveriPoreklo } from '../zastita.js';
+// 17.12.2026 – nalozi nastavnika: /admin/nastavnici, /admin/skole, /admin/moj-pregled …
+import { nastavnici } from './nastavnici.js';
+import { proveriNastavnika } from '../nastavnici.js';
 
 export function v1({ baza, podesavanja }) {
   const r = Router();
@@ -34,7 +37,8 @@ export function v1({ baza, podesavanja }) {
   r.use('/testiranja', traziBazu(baza), ucitajKorisnika(baza), o.javno);
   const p = podesavanjaSajta({ baza });
   r.use('/podesavanja', traziBazu(baza), ucitajKorisnika(baza), p.javno);
-  r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), o.admin, p.admin, admin({ baza, podesavanja }));
+  // 17.12.2026 – proveriNastavnika: nastavnik samo sa aktivnim nalogom i samo na svom sajtu; nastavnici() pre admin() (admin() traži ulogu za sve)
+  r.use('/admin', traziBazu(baza), ucitajKorisnika(baza), proveriNastavnika, o.admin, p.admin, nastavnici({ baza, podesavanja }), admin({ baza, podesavanja }));
   r.use('/rezultati', traziBazu(baza), ucitajKorisnika(baza), rezultati({ baza, podesavanja }));
 
   return r;

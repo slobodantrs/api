@@ -10,6 +10,11 @@ import {
 import { traziPrijavu, samoLicniNalog } from '../zastita.js';
 // 15.12.2026 – pristanak na čuvanje teksta odgovora (POST /saglasnost) i novi podaci u /moji-podaci (migracija 006)
 import { KOLONE_STANJA, saOznakom } from '../sadrzaj.js';
+// 17.12.2026 – nalozi nastavnika: prijava samo na svom sajtu, aktivacija kodom za ulaz (POST /aktivacija)
+import { odrediSajt } from './rezultati.js';
+import { srediKod, zabranaNastavnika } from '../nastavnici.js';
+
+const NASTAVNIK_LOZINKA = 10;   // najmanje znakova u lozinci nastavnika (plan, odeljak 6)
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 
@@ -73,17 +78,59 @@ export function nalog({ baza, podesavanja }) {
       }
       const { rows } = await baza.query(
         // 16.12.2026 – nalozi odeljenja nemaju lozinku i ne ulaze ovuda (isti odgovor kao za nepostojeći nadimak)
-        'SELECT id, nadimak, uloga, lozinka_hes FROM korisnici WHERE lower(nadimak) = lower($1) AND NOT dodeljen',
+        // 17.12.2026 – i stanje, sajt i važenje naloga nastavnika
+        `SELECT id, nadimak, uloga, lozinka_hes, stanje, sajt AS sajt_naloga, (vazi_do < current_date) AS istekao
+           FROM korisnici WHERE lower(nadimak) = lower($1) AND NOT dodeljen`,
         [nadimak.trim()]
       );
       const k = rows[0];
       const ispravno = k ? await proveriLozinku(lozinka, k.lozinka_hes) : await lazanaProvera(lozinka);
       // ista poruka za nepostojeći nadimak i pogrešnu lozinku – ne otkriva se koji nadimci postoje
       if (!ispravno) return lose(res, 401, 'pogresni_podaci', 'Pogrešan nadimak ili lozinka.');
+      // 17.12.2026 – nastavnik: samo aktivan nalog i samo na svom sajtu (poseban nalog po sajtu, odluka 5)
+      if (k.uloga === 'nastavnik') {
+        const zabrana = zabranaNastavnika(k, odrediSajt(req.headers.origin, req.body?.sajt));
+        if (zabrana) return lose(res, 403, zabrana[0], zabrana[1]);
+      }
       await obrisiIsteklo(baza);
       await baza.query('UPDATE korisnici SET poslednja_prijava = now() WHERE id = $1', [k.id]);
       postaviKolacic(res, await napraviSesiju(baza, k.id), podesavanja);
       res.json({ korisnik: { id: k.id, nadimak: k.nadimak, uloga: k.uloga } });
+    } catch (g) { dalje(g); }
+  });
+
+  // 17.12.2026 – aktivacija naloga nastavnika: { nadimak, kod, lozinka, prihvatam }. Kod za ulaz daje admin
+  // (važi 7 dana, jednom). Nastavnik sam bira lozinku; posle toga kod ne važi, a nastavnik je odmah prijavljen.
+  // Isto i posle „Novi kod za ulaz“ (zaboravljena lozinka). Ograničenje pogrešnih pokušaja kao za prijavu.
+  r.post('/aktivacija', ogranicenjePrijave, async (req, res, dalje) => {
+    try {
+      const { nadimak, kod, lozinka, prihvatam } = req.body || {};
+      if (typeof nadimak !== 'string' || !srediKod(kod) || typeof lozinka !== 'string' || lozinka.length > 200) {
+        return lose(res, 400, 'nepotpuno', 'Upiši nadimak, kod za ulaz i novu lozinku.');
+      }
+      const { rows: [k] } = await baza.query(
+        `SELECT k.id, k.nadimak, k.uloga, k.stanje, k.sajt AS sajt_naloga, z.kod_hes
+           FROM korisnici k JOIN kodovi_za_ulaz z ON z.korisnik_id = k.id AND z.istice > now()
+          WHERE lower(k.nadimak) = lower($1) AND k.uloga = 'nastavnik'`, [nadimak.trim()]);
+      const ispravno = k ? await proveriLozinku(srediKod(kod), k.kod_hes) : await lazanaProvera(srediKod(kod));
+      if (!ispravno) return lose(res, 401, 'pogresan_kod', 'Pogrešan nadimak ili kod, ili je kod istekao. Javi se adminu za novi kod.');
+      const sajt = odrediSajt(req.headers.origin, req.body?.sajt);
+      if (sajt !== k.sajt_naloga) return lose(res, 403, 'drugi_sajt', zabranaNastavnika({ ...k, stanje: 'aktivan' }, sajt)[1]);
+      if (k.stanje === 'pauziran') return lose(res, 403, 'nalog_pauziran', zabranaNastavnika(k, sajt)[1]);
+      const g = proveriLozinkuPravila(lozinka, k.nadimak);
+      if (g) return lose(res, 400, 'losa_lozinka', g);
+      if (lozinka.length < NASTAVNIK_LOZINKA) return lose(res, 400, 'losa_lozinka', `Lozinka nastavnika mora imati bar ${NASTAVNIK_LOZINKA} znakova.`);
+      if (prihvatam !== true) return lose(res, 400, 'nisu_prihvaceni_uslovi', 'Potvrdi da si pročitao/la uslove za nastavnike.');
+      const hes = await hesirajLozinku(lozinka);
+      await baza.uTransakciji(async (q) => {
+        await q(`UPDATE korisnici SET lozinka_hes = $2, stanje = 'aktivan', prihvatio_pravila = now(), poslednja_prijava = now()
+                  WHERE id = $1`, [k.id, hes]);
+        await q('DELETE FROM kodovi_za_ulaz WHERE korisnik_id = $1', [k.id]);
+        await q('DELETE FROM sesije WHERE korisnik_id = $1', [k.id]);   // stare sesije (npr. sa tuđeg računara) prestaju
+      });
+      await obrisiSesiju(baza, req.token);   // prethodna prijava u ovom pregledaču
+      postaviKolacic(res, await napraviSesiju(baza, k.id), podesavanja);
+      res.json({ korisnik: { id: k.id, nadimak: k.nadimak, uloga: k.uloga, sajt: k.sajt_naloga } });
     } catch (g) { dalje(g); }
   });
 
@@ -101,7 +148,8 @@ export function nalog({ baza, podesavanja }) {
     const { id, nadimak, uloga, testiranje } = req.korisnik;
     // 15.12.2026 – i da li je dozvolio čuvanje teksta odgovora (sajt po tome zna da li da traži dozvolu)
     // 16.12.2026 – i testiranje (null kod obične prijave)
-    res.json({ korisnik: { id, nadimak, uloga }, saglasan_odgovori: testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori, testiranje });
+    // 17.12.2026 – nastavnik: i sajt naloga (panel po tome zna da li je na pravom sajtu)
+    res.json({ korisnik: { id, nadimak, uloga, ...(uloga === 'nastavnik' ? { sajt: req.korisnik.sajt_naloga } : {}) }, saglasan_odgovori: testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori, testiranje });
   });
 
   r.post('/lozinka', traziPrijavu, samoLicniNalog, async (req, res, dalje) => {
@@ -113,6 +161,9 @@ export function nalog({ baza, podesavanja }) {
       }
       const g = proveriLozinkuPravila(nova, req.korisnik.nadimak);
       if (g) return lose(res, 400, 'losa_lozinka', g);
+      if (req.korisnik.uloga === 'nastavnik' && nova.length < NASTAVNIK_LOZINKA) {   // 17.12.2026
+        return lose(res, 400, 'losa_lozinka', `Lozinka nastavnika mora imati bar ${NASTAVNIK_LOZINKA} znakova.`);
+      }
       await baza.query('UPDATE korisnici SET lozinka_hes = $1 WHERE id = $2', [await hesirajLozinku(nova), req.korisnik.id]);
       await obrisiSesijeKorisnika(baza, req.korisnik.id, req.token);   // odjava sa drugih uređaja
       res.json({ ok: true });
@@ -178,6 +229,8 @@ export function nalog({ baza, podesavanja }) {
       if (typeof lozinka !== 'string' || !(await proveriLozinku(lozinka, k.lozinka_hes))) {
         return lose(res, 401, 'pogresna_lozinka', 'Lozinka nije tačna.');
       }
+      // 17.12.2026 – nalog nastavnika briše admin (bira šta biva sa odeljenjima i rezultatima)
+      if (k.uloga === 'nastavnik') return lose(res, 409, 'nastavnik', 'Nalog nastavnika briše admin. Piši na kontakt@svetprogramiranja.com.');
       if (k.uloga === 'admin') {
         const { rows: [{ n }] } = await baza.query("SELECT count(*)::int AS n FROM korisnici WHERE uloga = 'admin'");
         if (n <= 1) return lose(res, 409, 'poslednji_admin', 'Ovo je jedini admin nalog i ne može se obrisati.');
