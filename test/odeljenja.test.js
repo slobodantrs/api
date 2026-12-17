@@ -179,12 +179,23 @@ test('predaja: odmah poslat, smer odeljenja, ponovljen zahtev isti zapis, drugi 
   assert.deepEqual(dva.map((x) => x.status).sort(), [201, 409]);
 });
 
-test('bez dozvole se ne čuva tekst odgovora, ali se test predaje', async () => {
+// 17.12.2026 – ranije: sadrzaj je bio null; sada se čuvaju pitanja, ali ne i odgovori učenika
+test('bez dozvole se ne čuva tekst odgovora, ali se test predaje i nastavnik vidi pitanja', async () => {
   const t = await testiranje();
   const r = await zahtev('post', '/v1/rezultati', kolacic(await udji(t, 1)), rezultat());
   assert.deepEqual([r.status, r.body.odgovori_sacuvani, r.body.treba_saglasnost], [201, false, false]);
   const { sadrzaj } = (await zahtev('get', `/v1/admin/pokusaji/${r.body.pokusaj.id}`, adm.c)).body;
-  assert.equal(sadrzaj, null);
+  assert.deepEqual(sadrzaj.map((s) => s.tekst), ['Spojnica je ___.', 'Objasni menjač.']);
+  assert.ok(sadrzaj.every((s) => s.bez_odgovora && !('odgovor' in s) && !('izabrano' in s)));
+  assert.equal(sadrzaj[1].tacan, 'Menja prenosni odnos.');
+  assert.ok(!JSON.stringify(sadrzaj).includes('tajni odgovor'));
+  const lista = (await zahtev('get', `/v1/admin/pokusaji?odeljenje_id=${odeljenje.id}`, adm.c)).body.pokusaji;
+  assert.equal(lista.find((p) => p.id === r.body.pokusaj.id).ima_odgovore, false);
+  // uz dozvolu se čuva i odgovor
+  const s = await zahtev('post', '/v1/rezultati', kolacic(await udji(t, 2, { saglasan_odgovori: true })), rezultat());
+  assert.equal(s.body.odgovori_sacuvani, true);
+  const sa = (await zahtev('get', `/v1/admin/pokusaji/${s.body.pokusaj.id}`, adm.c)).body.sadrzaj;
+  assert.deepEqual([sa[1].odgovor, sa[1].bez_odgovora], ['tajni odgovor učenika', undefined]);
 });
 
 test('oslobađanje: sesija prestaje, predat test ostaje, ponovni ulazak', async () => {

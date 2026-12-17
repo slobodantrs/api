@@ -7,7 +7,8 @@ import { traziPrijavu, traziPrijavuIliTestiranje } from '../zastita.js';
 // 15.12.2026 – snimak odgovora, slanje nastavniku i pregled sopstvenog testa (migracija 006):
 // GET /v1/rezultati/:id (samo svoj), POST /v1/rezultati/:id/posalji; POST / prima i predmet, smer, kljuc, sadrzaj, odgovori[].ceka
 import {
-  GRANICE, KOLONE_STANJA, UPIT_ODGOVORA, deoZaVise, oznakaPokusaja, procitajSadrzaj, saOznakom, tekst, ucitajSnimak
+  GRANICE, KOLONE_STANJA, UPIT_ODGOVORA, deoZaVise, oznakaPokusaja, procitajSadrzaj, saOznakom, tekst, ucitajSnimak,
+  bezOdgovora   // 17.12.2026
 } from '../sadrzaj.js';
 
 const lose = (res, greska, poruka) => res.status(400).json({ greska, poruka });
@@ -129,7 +130,8 @@ export function rezultati({ baza }) {
       // 15.12.2026 – snimak se čuva samo uz pristanak učenika; bez njega (ili kad je prevelik) čuva se rezultat kao i do sada
       const snimak = b.sadrzaj === undefined ? { razlog: 'nema' } : procitajSadrzaj(b.sadrzaj, vidjeno);
       const saglasan = testiranje ? testiranje.saglasan_odgovori : !!req.korisnik.saglasan_odgovori;
-      const pitanja = saglasan ? snimak.pitanja : null;
+      // 17.12.2026 – u testiranju odeljenja bez dozvole čuvaju se pitanja bez odgovora učenika (nastavnik vidi šta ocenjuje)
+      const pitanja = saglasan ? snimak.pitanja : testiranje && snimak.pitanja ? bezOdgovora(snimak.pitanja) : null;
 
       // 16.12.2026 – delimično bodovanje „više tačnih“, samo ako ga je nastavnik izabrao za ovo testiranje. Računa se iz snimka
       // (i kada se snimak ne čuva); ako snimka nema, uzima se deo koji je izračunao sajt. Ostala pitanja: tačno ili netačno.
@@ -205,7 +207,7 @@ export function rezultati({ baza }) {
             [p.id, o.pitanje, o.tema, o.tacno, o.poeni, o.ceka, o.osvojeno ?? null]);
         }
         if (pitanja) await upisiSnimak(q, req.korisnik.id, p.id, pitanja);   // 15.12.2026
-        return { ...p, sajt, poeni, max_poeni: maxPoeni, procenat, ocena, snimak: !!pitanja };
+        return { ...p, sajt, poeni, max_poeni: maxPoeni, procenat, ocena, snimak: !!pitanja && !!saglasan };   // 17.12.2026 – „odgovori sačuvani“ samo uz dozvolu
       });
 
       if (sacuvano.greska === 401) return res.status(401).json({ greska: 'nije_prijavljen', poruka: 'Nastavnik je oslobodio tvoj broj. Uđi ponovo u testiranje.' });

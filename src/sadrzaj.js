@@ -58,6 +58,13 @@ export function deoZaVise(izabrano, tacno, kazna) {
 const SLOVA = { tehnikavozila: 'TV', svetprogramiranja: 'SP', simulacije: 'SIM' };
 export const oznakaPokusaja = (sajt, id) => `${SLOVA[sajt] || 'T'}-${String(id).padStart(6, '0')}`;
 
+// 17.12.2026 – snimak bez odgovora učenika: ostaju tekst pitanja, ponuđeni i tačni odgovori (to nisu podaci o učeniku),
+// a briše se šta je učenik označio ili napisao. Koristi se u testiranju odeljenja kada učenik nije dao dozvolu,
+// da nastavnik ipak vidi pitanja koja ocenjuje. Znak: bez_odgovora = true u svakom pitanju.
+export function bezOdgovora(pitanja) {
+  return pitanja.map(({ izabrano, odgovor, ...p }) => ({ ...p, bez_odgovora: true }));
+}
+
 // „TV-000123“, „tv 123“ ili „123“ → 123; null kada nije ispravno
 export function brojIzOznake(v) {
   const m = /^(?:[a-z]{1,3}[\s-]*)?0*([1-9]\d{0,14})$/i.exec(String(v ?? '').trim());
@@ -70,7 +77,8 @@ export const KOLONE_STANJA = `
          CASE WHEN p.ocenjeno IS NOT NULL THEN 'ocenjen' WHEN p.poslato IS NOT NULL THEN 'ceka' ELSE 'sacuvan' END AS stanje,
          p.poslato, p.ocenjeno, p.nastavnik_poeni, p.nastavnik_ocena, p.nastavnik_komentar, p.skala,
          (SELECT count(*)::int FROM odgovori x WHERE x.pokusaj_id = p.id AND x.ceka) AS opisnih_bez_procene,
-         EXISTS (SELECT 1 FROM sadrzaji s WHERE s.pokusaj_id = p.id) AS ima_odgovore`;
+         EXISTS (SELECT 1 FROM sadrzaji s WHERE s.pokusaj_id = p.id
+                  AND NOT coalesce((s.pitanja->0->>'bez_odgovora')::boolean, false)) AS ima_odgovore`;   // 17.12.2026 – snimak bez odgovora (bez_odgovora) ne računa se
 
 export const saOznakom = (red) => ({ broj: oznakaPokusaja(red.sajt, red.id), ...red });
 
