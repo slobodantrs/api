@@ -28,8 +28,12 @@ const server = app.listen(podesavanja.port, () => {
 // 10.12.2026 – brisanje naloga bez prijave 2 godine i isteklih sesija: pri startu i jednom dnevno
 async function ciscenje() {
   try {
-    const { nalozi, sesije } = await ocistiStareNaloge(baza);
+    // 17.12.2026 – i nastavnici, njihova odeljenja i dnevnik admina (samo brojevi, bez nadimaka)
+    const { nalozi, sesije, nastavnici, odeljenja, ucenika, dnevnik } = await ocistiStareNaloge(baza);
     if (nalozi || sesije) console.info(`Čišćenje: obrisano naloga ${nalozi}, sesija ${sesije}.`);
+    if (nastavnici || odeljenja || ucenika || dnevnik) {
+      console.info(`Čišćenje (nastavnici): naloga nastavnika ${nastavnici}, odeljenja ${odeljenja}, naloga učenika ${ucenika}, redova dnevnika ${dnevnik}.`);
+    }
   } catch (e) {
     console.error('Čišćenje nije uspelo:', e.message);
   }

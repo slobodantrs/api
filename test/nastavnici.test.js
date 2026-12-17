@@ -243,3 +243,55 @@ test('škole i podaci nastavnika: provera unosa; najviše 10 nastavnika po sajtu
   for (let i = n; i < 10; i++) assert.equal((await novi({ nadimak: `n_popuna${i}` })).status, 201);
   assert.equal((await novi({ nadimak: 'n_jedanaesti' })).body.greska, 'previse_nastavnika');
 });
+
+// 17.12.2026 – automatsko brisanje (src/ciscenje.js): odeljenja 30 dana posle isteka, nalog godinu dana posle isteka,
+// neaktiviran nalog 30 dana posle isteka koda, nastavnik bez prijave 2 godine zajedno sa nalozima učenika; dnevnik godinu dana
+import { ocistiStareNaloge } from '../src/ciscenje.js';
+test('čišćenje: odeljenja i nalozi nastavnika po isteku, bez naloga učenika bez odeljenja', async () => {
+  await baza.query("DELETE FROM korisnici WHERE nadimak LIKE 'n_popuna%'");   // prethodni test je popunio 10 mesta
+  const G = await nastavnik('n_cisti_odeljenja');
+  const H = await nastavnik('n_cisti_nalog');
+  const I = await nastavnik('n_cisti_prijava');
+  const g = await odeljenjeSaTestiranjem(G.c, 'G7');
+  await predaj(g.t);
+  const h = await odeljenjeSaTestiranjem(H.c, 'H7');
+  const i = await odeljenjeSaTestiranjem(I.c, 'I7');
+  const neaktiviran = (await zahtev('post', '/v1/admin/nastavnici', adm.c, { nadimak: 'n_cisti_kod', ime: 'X', eposta: 'x@skola.edu.rs', skola_id: skola })).body.nastavnik.id;
+  const broj = async (sql, p) => (await baza.query(sql, p)).rows[0].n;
+  const odeljenja = (nazivi) => broj('SELECT count(*)::int AS n FROM grupe WHERE naziv = ANY($1)', [nazivi]);
+  const ucenika = (naziv) => broj("SELECT count(*)::int AS n FROM korisnici WHERE nadimak LIKE $1", [`${naziv}_2026_%`]);
+  // istekao pre 29 dana: ništa se ne briše; pre 31 dan: brišu se odeljenja, nalog ostaje
+  await baza.query("UPDATE korisnici SET vazi_do = current_date - 29 WHERE id = $1", [G.id]);
+  await ocistiStareNaloge(baza);
+  assert.equal(await odeljenja(['G7']), 1);
+  await baza.query("UPDATE korisnici SET vazi_do = current_date - 31 WHERE id = $1", [G.id]);
+  const r = await ocistiStareNaloge(baza);
+  assert.equal(await odeljenja(['G7']), 0);
+  assert.equal(await ucenika('G7'), 0);
+  assert.ok(r.odeljenja >= 1 && r.ucenika >= 3);
+  assert.equal(await broj('SELECT count(*)::int AS n FROM korisnici WHERE id = $1', [G.id]), 1, 'nalog ostaje da ga admin produži');
+  assert.equal((await zahtev('get', '/v1/admin/nastavnici', adm.c)).body.nastavnici.find((n) => n.id === G.id).stanje, 'istekao');
+  // godinu dana posle isteka: nalog nastavnika
+  await baza.query("UPDATE korisnici SET vazi_do = current_date - 366 WHERE id = $1", [H.id]);
+  await ocistiStareNaloge(baza);
+  assert.equal(await broj('SELECT count(*)::int AS n FROM korisnici WHERE id = $1', [H.id]), 0);
+  assert.equal(await odeljenja(['H7']), 0);
+  assert.equal(await ucenika('H7'), 0);
+  // 2 godine bez prijave: nastavnik, odeljenje i nalozi učenika
+  await baza.query("UPDATE korisnici SET poslednja_prijava = now() - interval '25 months' WHERE id = $1", [I.id]);
+  await ocistiStareNaloge(baza);
+  assert.equal(await broj('SELECT count(*)::int AS n FROM korisnici WHERE id = $1', [I.id]), 0);
+  assert.equal(await ucenika('I7'), 0);
+  // neaktiviran nalog: 30 dana posle isteka koda
+  assert.equal(await broj('SELECT count(*)::int AS n FROM korisnici WHERE id = $1', [neaktiviran]), 1);
+  await baza.query("UPDATE kodovi_za_ulaz SET istice = now() - interval '31 days' WHERE korisnik_id = $1", [neaktiviran]);
+  await ocistiStareNaloge(baza);
+  assert.equal(await broj('SELECT count(*)::int AS n FROM korisnici WHERE id = $1', [neaktiviran]), 0);
+  // aktivni nastavnici, admin i njihova odeljenja ostaju; dnevnik stariji od godinu dana se briše
+  assert.equal(await odeljenja(['A7', 'B7']), 2);
+  await baza.query("INSERT INTO dnevnik_admina (vreme, radnja) VALUES (now() - interval '13 months', 'stara_radnja')");
+  await ocistiStareNaloge(baza);
+  assert.equal(await broj("SELECT count(*)::int AS n FROM dnevnik_admina WHERE radnja = 'stara_radnja'"), 0);
+  assert.ok(await broj('SELECT count(*)::int AS n FROM dnevnik_admina') > 0);
+  void h; void i;
+});

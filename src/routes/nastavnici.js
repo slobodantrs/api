@@ -14,6 +14,7 @@ import { odrediSajt, SAJTOVI } from './rezultati.js';
 import {
   KOD_DANA, NASTAVNIKA_PO_SAJTU, OGRANICENJA, krajSkolskeGodine, noviKod, srediKod, stanjeNastavnika, upisiUDnevnik, zauzeceBaze
 } from '../nastavnici.js';
+import { DANA_DO_BRISANJA_NASTAVNIKA, DANA_DO_BRISANJA_ODELJENJA } from '../ciscenje.js';   // 17.12.2026
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 const idIz = (req) => (/^[1-9]\d{0,14}$/.test(req.params.id) ? Number(req.params.id) : null);
@@ -25,6 +26,7 @@ const N_KODA = 4096;   // kod živi 7 dana i koristi se jednom (kao šifra testi
 const STANJE = `CASE WHEN k.stanje = 'aktivan' AND k.vazi_do < current_date THEN 'istekao' ELSE k.stanje END`;
 const UPIT_NASTAVNIKA = `
   SELECT k.id, k.nadimak, k.ime, k.eposta, k.predmet, k.sajt, ${STANJE} AS stanje, k.vazi_do, k.kreiran, k.poslednja_prijava,
+         k.vazi_do + ${DANA_DO_BRISANJA_ODELJENJA} AS brisanje_odeljenja, k.vazi_do + ${DANA_DO_BRISANJA_NASTAVNIKA} AS brisanje_naloga,   -- 17.12.2026 – automatsko brisanje (ciscenje.js)
          k.skola_id, s.naziv AS skola, s.mesto, s.vrsta,
          k.limit_odeljenja, k.limit_po_odeljenju, k.limit_ucenika, k.limit_testiranja,
          (SELECT count(*)::int FROM grupe g WHERE g.nastavnik_id = k.id) AS odeljenja,
@@ -63,7 +65,7 @@ export function nastavnici({ baza, podesavanja }) {
       const baz = await zauzeceBaze(baza, podesavanja);
       if (req.korisnik.uloga === 'admin') return res.json({ uloga: 'admin', baza: baz });
       const n = await ucitaj(req.korisnik.id);
-      res.json({ uloga: 'nastavnik', skola: n.skola ? `${n.skola}, ${n.mesto}` : null, vazi_do: n.vazi_do, ...(await stanjeNastavnika(baza, n.id)),
+      res.json({ uloga: 'nastavnik', skola: n.skola ? `${n.skola}, ${n.mesto}` : null, vazi_do: n.vazi_do, brisanje_odeljenja: n.brisanje_odeljenja, ...(await stanjeNastavnika(baza, n.id)),   // 17.12.2026 – i brisanje_odeljenja
         baza: { procenat: baz.procenat, stop: baz.stop } });
     } catch (g) { dalje(g); }
   });

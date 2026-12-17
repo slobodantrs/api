@@ -64,7 +64,8 @@ export const IME_SAJTA = { svetprogramiranja: 'svetprogramiranja.com', tehnikavo
 export function zabranaNastavnika(k, sajt) {
   if (k.stanje === 'pauziran') return ['nalog_pauziran', 'Nalog nastavnika je pauziran. Javi se adminu na kontakt@svetprogramiranja.com.'];
   if (k.stanje !== 'aktivan') return ['nije_aktiviran', 'Nalog nastavnika još nije aktiviran. Otvori stranu Aktivacija i upiši kod za ulaz.'];
-  if (k.istekao) return ['nalog_istekao', 'Nalog nastavnika je istekao (kraj školske godine). Javi se adminu da ga produži.'];
+  // 17.12.2026 – i kada se brišu odeljenja (src/ciscenje.js)
+  if (k.istekao) return ['nalog_istekao', 'Nalog nastavnika je istekao (kraj školske godine). Javi se adminu da ga produži: 30 dana posle isteka odeljenja i rezultati se automatski brišu.'];
   if (sajt !== k.sajt_naloga) return ['drugi_sajt', `Ovaj nalog nastavnika je za sajt ${IME_SAJTA[k.sajt_naloga] || k.sajt_naloga}.`];
   return null;
 }
