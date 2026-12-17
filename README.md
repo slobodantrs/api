@@ -48,6 +48,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `GET`, `POST /v1/admin/podesavanja` | admin: `{odgovori: 'admin' \| 'sifra' \| 'svi'}` za sajt (16.12.2026) |
 | `POST /v1/admin/testiranja`, dodatna polja | `vise_nacin` (`strogo`, `delimicno`), `vise_kazna` (0–300, u % vrednosti jednog tačnog) (16.12.2026) |
 | `POST /v1/admin/testiranja`, polje `vreme_min` | ograničeno vreme po učeniku, 1–240 minuta ili `null`; učenik dobija `preostalo_s` uz ulazak i u `GET /v1/nalog/ja`; admin vidi `zapoceto` i `zavrseno` (migracija 009, 16.12.2026) |
+| `GET /v1/admin/testiranja?sajt=` | `tehnikavozila`, `svetprogramiranja` ili `simulacije`: samo testiranja tog sajta (admin panel svakog sajta); bez filtera sva. Odeljenja su zajednička (17.12.2026) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.
 

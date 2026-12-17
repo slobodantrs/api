@@ -253,6 +253,32 @@ test('brisanje odeljenja: uz potvrdu, sa rezultatima, a lični nalozi ostaju', a
   assert.equal((await zahtev('get', '/v1/nalog/ja', ucenik.c)).body.korisnik.nadimak, 'Obican_Ucenik');
 });
 
+// 17.12.2026 – testiranje sa svetprogramiranja.com: sajt iz porekla, panel filtrira po sajtu, učenik vidi i predaje samo na tom sajtu
+test('testiranje drugog sajta: odvojeni spiskovi, ulazak i predaja samo na tom sajtu', async () => {
+  const SP = 'https://svetprogramiranja.com';
+  const o = (await zahtev('post', '/v1/admin/odeljenja', adm.c, { naziv: 'VII3', godina: 2026, ucenika: 2 }, SP)).body.odeljenje;
+  const n = await zahtev('post', '/v1/admin/testiranja', adm.c, { odeljenje_id: o.id, test: 'python_osnove_test', naslov: 'Python – osnove' }, SP);
+  assert.equal(n.status, 201);
+  const id = n.body.testiranje.id;
+  assert.equal((await zahtev('post', `/v1/admin/testiranja/${id}/otvori`, adm.c, { sati: 1 }, SP)).status, 200);
+  const spisak = async (sajt) => (await zahtev('get', `/v1/admin/testiranja?sajt=${sajt}`, adm.c)).body.testiranja.map((t) => t.sajt);
+  assert.deepEqual([...new Set(await spisak('svetprogramiranja'))], ['svetprogramiranja']);
+  assert.ok(!(await spisak('tehnikavozila')).includes('svetprogramiranja'));
+  assert.ok((await zahtev('get', '/v1/admin/testiranja', adm.c)).body.testiranja.some((t) => t.id === id));   // bez filtera sva
+  const javno = async (poreklo) => (await zahtev('get', '/v1/testiranja', null, undefined, poreklo)).body.testiranja.map((t) => t.id);
+  assert.ok((await javno(SP)).includes(id));
+  assert.ok(!(await javno(TV)).includes(id));
+  const u = await zahtev('post', `/v1/testiranja/${id}/ulazak`, null, { broj: 1, sifra: n.body.sifra }, SP);
+  assert.equal(u.status, 201);
+  const c = kolacic(u);
+  const telo = { ...rezultat(), test: 'python_osnove_test' };
+  assert.equal((await zahtev('post', '/v1/rezultati', c, telo, TV)).body.greska, 'drugi_test');
+  const r = await zahtev('post', '/v1/rezultati', c, telo, SP);
+  assert.equal(r.status, 201);
+  assert.match(r.body.pokusaj.broj, /^SP-/);
+  await zahtev('delete', `/v1/admin/testiranja/${id}`, adm.c, { potvrda: n.body.testiranje.naziv }, SP);
+});
+
 test('u dnevniku nema nadimaka, šifara ni odgovora', () => {
   assert.ok(dnevnik.length > 50);
   assert.doesNotMatch(dnevnik.join('\n'), /ucenik\d|M46-|tajni odgovor|NIJE-OVA/);

@@ -9,7 +9,7 @@ import { hesirajLozinku, proveriLozinku } from '../lozinke.js';
 import { napraviSesiju, obrisiSesiju, postaviKolacic, preostaloSql } from '../sesije.js';
 import { oznakaPokusaja, tekst } from '../sadrzaj.js';
 import { traziUlogu } from '../zastita.js';
-import { odrediSajt } from './rezultati.js';
+import { odrediSajt, SAJTOVI } from './rezultati.js';   // 17.12.2026 – i SAJTOVI
 
 const lose = (res, status, greska, poruka) => res.status(status).json({ greska, poruka });
 const ceoBroj = (v, od, doBroja) => (Number.isInteger(v) && v >= od && v <= doBroja ? v : null);
@@ -225,7 +225,10 @@ export function odeljenja({ baza, podesavanja }) {
 
   admin.get('/testiranja', async (req, res, dalje) => {
     try {
-      const { rows } = await baza.query(`${UPIT_TESTIRANJA} ORDER BY ${OTVORENO} DESC, t.napravljeno DESC, t.id DESC LIMIT 200`);
+      // 17.12.2026 – ?sajt=: panel svakog sajta vidi samo svoja testiranja (odeljenja su zajednička); bez filtera sva
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : null;
+      const { rows } = await baza.query(
+        `${UPIT_TESTIRANJA} WHERE ($1::text IS NULL OR t.sajt = $1) ORDER BY ${OTVORENO} DESC, t.napravljeno DESC, t.id DESC LIMIT 200`, [sajt]);
       res.json({ testiranja: rows });
     } catch (g) { dalje(g); }
   });
