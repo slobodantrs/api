@@ -29,7 +29,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `GET /v1/nalog/moji-podaci` | sve što servis čuva o korisniku |
 | `DELETE /v1/nalog` | `{lozinka}` → briše nalog i sve rezultate |
 | `POST /v1/nalog/saglasnost` | `{odgovori: true/false}` – pristanak na čuvanje teksta odgovora; povlačenje briše tekst neposlatih testova (15.12.2026) |
-| `GET /v1/admin/korisnici?trazi=` | admin: spisak korisnika |
+| `GET /v1/admin/korisnici?trazi=&sajt=` | admin: spisak korisnika; 17.12.2026 `sajt`: nalozi odeljenja samo na sajtu svog odeljenja, lični nalozi sa testom na tom sajtu ili bez testova, admin uvek; „Testova“ samo za taj sajt |
 | `POST /v1/admin/korisnici/:id/lozinka` | admin: `{nova_lozinka}` za učenika koji je zaboravio lozinku |
 | `DELETE /v1/admin/korisnici/:id` | admin: briše korisnika |
 | `POST /v1/rezultati` | prijavljen korisnik: rezultat testa (`test`, `verzija`, `jezik`, `naslov`, `max_poeni`, `skala`, `trajanje_s`, `odgovori[]`); sajt servis određuje iz zaglavlja `Origin` (polje `sajt` iz tela samo kad Origin nije jedan od tri sajta, npr. lokalno) – 11.12.2026 |
@@ -48,6 +48,7 @@ Kako je servis napravljen, fajl po fajl (za samostalan rad): [docs/kako_je_napra
 | `GET`, `POST /v1/admin/podesavanja` | admin: `{odgovori: 'admin' \| 'sifra' \| 'svi'}` za sajt (16.12.2026) |
 | `POST /v1/admin/testiranja`, dodatna polja | `vise_nacin` (`strogo`, `delimicno`), `vise_kazna` (0–300, u % vrednosti jednog tačnog) (16.12.2026) |
 | `POST /v1/admin/testiranja`, polje `vreme_min` | ograničeno vreme po učeniku, 1–240 minuta ili `null`; učenik dobija `preostalo_s` uz ulazak i u `GET /v1/nalog/ja`; admin vidi `zapoceto` i `zavrseno` (migracija 009, 16.12.2026) |
+| `GET /v1/admin/odeljenja?sajt=` | 17.12.2026 (migracija 010, kolona `grupe.sajt`): odeljenja tog sajta, odeljenja bez sajta i ona sa testiranjem na tom sajtu; brojevi testiranja i rezultata samo za taj sajt (`ukupno_testova` sa svih); `POST /v1/admin/odeljenja` upisuje sajt iz porekla |
 | `GET /v1/admin/testiranja?sajt=` | `tehnikavozila`, `svetprogramiranja` ili `simulacije`: samo testiranja tog sajta (admin panel svakog sajta); bez filtera sva. Odeljenja su zajednička (17.12.2026) |
 
 Pozivi iz pregledača: `fetch(adresa, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, … })`. Izmene (POST, DELETE) primaju se samo sa tri sajta i samo kao JSON.

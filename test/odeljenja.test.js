@@ -265,6 +265,23 @@ test('testiranje drugog sajta: odvojeni spiskovi, ulazak i predaja samo na tom s
   assert.deepEqual([...new Set(await spisak('svetprogramiranja'))], ['svetprogramiranja']);
   assert.ok(!(await spisak('tehnikavozila')).includes('svetprogramiranja'));
   assert.ok((await zahtev('get', '/v1/admin/testiranja', adm.c)).body.testiranja.some((t) => t.id === id));   // bez filtera sva
+  // 17.12.2026 – odeljenja po sajtu: VII3 je napravljeno na svetprogramiranja.com, odeljenje sa tehnikavozila.com se tamo ne vidi
+  const tvO = (await zahtev('post', '/v1/admin/odeljenja', adm.c, { naziv: 'TV1', godina: 2026, ucenika: 1 }, TV)).body.odeljenje;   // odeljenje sa tehnikavozila.com
+  const odeljenja = async (sajt) => (await zahtev('get', `/v1/admin/odeljenja${sajt ? `?sajt=${sajt}` : ''}`, adm.c)).body.odeljenja;
+  assert.equal(o.sajt, 'svetprogramiranja');
+  assert.ok((await odeljenja('svetprogramiranja')).some((x) => x.id === o.id));
+  assert.ok(!(await odeljenja('svetprogramiranja')).some((x) => x.id === tvO.id));
+  assert.ok(!(await odeljenja('tehnikavozila')).some((x) => x.id === o.id));
+  assert.ok((await odeljenja('tehnikavozila')).some((x) => x.id === tvO.id));
+  assert.equal((await odeljenja()).filter((x) => [o.id, tvO.id].includes(x.id)).length, 2);   // bez filtera sva
+  assert.equal((await odeljenja('svetprogramiranja')).find((x) => x.id === o.id).testiranja, 1);
+  // 17.12.2026 – korisnici po sajtu: nalozi odeljenja samo na sajtu svog odeljenja, admin svuda
+  const korisnici = async (sajt) => (await zahtev('get', `/v1/admin/korisnici?sajt=${sajt}`, adm.c)).body.korisnici.map((k) => k.nadimak);
+  const sp = await korisnici('svetprogramiranja'), tv = await korisnici('tehnikavozila');
+  assert.ok(sp.includes(`${o.kod}_ucenik1`) && !tv.includes(`${o.kod}_ucenik1`));
+  assert.ok(tv.includes(`${tvO.kod}_ucenik1`) && !sp.includes(`${tvO.kod}_ucenik1`));
+  const admin = (await zahtev('get', '/v1/nalog/ja', adm.c)).body.korisnik.nadimak;
+  assert.ok(sp.includes(admin) && tv.includes(admin));
   const javno = async (poreklo) => (await zahtev('get', '/v1/testiranja', null, undefined, poreklo)).body.testiranja.map((t) => t.id);
   assert.ok((await javno(SP)).includes(id));
   assert.ok(!(await javno(TV)).includes(id));
@@ -277,6 +294,7 @@ test('testiranje drugog sajta: odvojeni spiskovi, ulazak i predaja samo na tom s
   assert.equal(r.status, 201);
   assert.match(r.body.pokusaj.broj, /^SP-/);
   await zahtev('delete', `/v1/admin/testiranja/${id}`, adm.c, { potvrda: n.body.testiranje.naziv }, SP);
+  await zahtev('delete', `/v1/admin/odeljenja/${tvO.id}`, adm.c, { potvrda: tvO.kod });   // 17.12.2026
 });
 
 test('u dnevniku nema nadimaka, šifara ni odgovora', () => {

@@ -285,14 +285,23 @@ export function admin({ baza }) {
   r.get('/korisnici', async (req, res, dalje) => {
     try {
       const trazi = typeof req.query.trazi === 'string' ? req.query.trazi.trim().slice(0, 30) : '';
+      // 17.12.2026 – ?sajt=: nalog odeljenja samo na sajtu svog odeljenja (isto pravilo kao GET /odeljenja?sajt=);
+      // lični nalog ako ima test na tom sajtu ili nema nijedan; admin uvek. Broj testova je tada samo za taj sajt. Bez filtera svi.
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : null;
       const { rows } = await baza.query(
         `SELECT k.id, k.nadimak, k.uloga, k.dodeljen, k.kreiran, k.poslednja_prijava,
-                (SELECT count(*)::int FROM pokusaji p WHERE p.korisnik_id = k.id) AS broj_pokusaja
+                (SELECT count(*)::int FROM pokusaji p JOIN testovi t ON t.id = p.test_id
+                  WHERE p.korisnik_id = k.id AND ($2::text IS NULL OR t.sajt = $2)) AS broj_pokusaja
            FROM korisnici k
-          WHERE $1 = '' OR lower(k.nadimak) LIKE '%' || lower($1) || '%'
+          WHERE ($1 = '' OR lower(k.nadimak) LIKE '%' || lower($1) || '%')
+            AND ($2::text IS NULL OR k.uloga = 'admin'
+              OR (k.dodeljen AND EXISTS (SELECT 1 FROM clanstva c JOIN grupe g ON g.id = c.grupa_id WHERE c.korisnik_id = k.id
+                    AND (g.sajt IS NULL OR g.sajt = $2 OR EXISTS (SELECT 1 FROM testiranja ti WHERE ti.grupa_id = g.id AND ti.sajt = $2))))
+              OR (NOT k.dodeljen AND (NOT EXISTS (SELECT 1 FROM pokusaji p WHERE p.korisnik_id = k.id)
+                    OR EXISTS (SELECT 1 FROM pokusaji p JOIN testovi t ON t.id = p.test_id WHERE p.korisnik_id = k.id AND t.sajt = $2))))
           ORDER BY k.kreiran DESC
           LIMIT 500`,
-        [trazi]
+        [trazi, sajt]
       );
       res.json({ korisnici: rows });
     } catch (g) { dalje(g); }

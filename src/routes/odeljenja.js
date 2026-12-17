@@ -39,12 +39,16 @@ const UPIT_TESTIRANJA = `
          (SELECT count(DISTINCT p.korisnik_id)::int FROM pokusaji p WHERE p.testiranje_id = t.id) AS predalo
     FROM testiranja t JOIN grupe g ON g.id = t.grupa_id`;
 
-const UPIT_ODELJENJA = `
-  SELECT g.id, g.naziv, g.kod, g.godina, g.smer, g.kreirana,
+// 17.12.2026 – upitOdeljenja(sajt): sajt je SQL izraz (npr. '$1::text'); kada nije NULL, broje se samo testiranja i rezultati tog sajta.
+// ukupno_testova su svi rezultati (brisanje odeljenja briše i njih). Ranije konstanta bez sajta (isti upit, bez uslova za sajt).
+const upitOdeljenja = (sajt = 'NULL::text') => `
+  SELECT g.id, g.naziv, g.kod, g.godina, g.smer, g.sajt, g.kreirana,
          (SELECT count(*)::int FROM clanstva c WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS ucenika,
-         (SELECT count(*)::int FROM testiranja t WHERE t.grupa_id = g.id) AS testiranja,
+         (SELECT count(*)::int FROM testiranja t WHERE t.grupa_id = g.id AND (${sajt} IS NULL OR t.sajt = ${sajt})) AS testiranja,
+         (SELECT count(*)::int FROM pokusaji p JOIN clanstva c ON c.korisnik_id = p.korisnik_id JOIN testovi ts ON ts.id = p.test_id
+           WHERE c.grupa_id = g.id AND c.broj IS NOT NULL AND (${sajt} IS NULL OR ts.sajt = ${sajt})) AS testova,
          (SELECT count(*)::int FROM pokusaji p JOIN clanstva c ON c.korisnik_id = p.korisnik_id
-           WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS testova
+           WHERE c.grupa_id = g.id AND c.broj IS NOT NULL) AS ukupno_testova
     FROM grupe g WHERE g.godina IS NOT NULL`;
 
 export function odeljenja({ baza, podesavanja }) {
@@ -134,7 +138,7 @@ export function odeljenja({ baza, podesavanja }) {
   admin.use(['/odeljenja', '/testiranja'], traziUlogu('admin'));
 
   const ucitajTestiranje = async (id) => (id ? (await baza.query(`${UPIT_TESTIRANJA} WHERE t.id = $1`, [id])).rows[0] : null);
-  const ucitajOdeljenje = async (id) => (id ? (await baza.query(`${UPIT_ODELJENJA} AND g.id = $1`, [id])).rows[0] : null);
+  const ucitajOdeljenje = async (id) => (id ? (await baza.query(`${upitOdeljenja()} AND g.id = $1`, [id])).rows[0] : null);
   const nemaTestiranja = (res) => lose(res, 404, 'ne_postoji', 'Testiranje ne postoji.');
   const nemaOdeljenja = (res) => lose(res, 404, 'ne_postoji', 'Odeljenje ne postoji.');
 
@@ -155,7 +159,11 @@ export function odeljenja({ baza, podesavanja }) {
 
   admin.get('/odeljenja', async (req, res, dalje) => {
     try {
-      const { rows } = await baza.query(`${UPIT_ODELJENJA} ORDER BY g.godina DESC, g.naziv`);
+      // 17.12.2026 – ?sajt=: odeljenja tog sajta, ona bez sajta i ona koja imaju testiranje na tom sajtu; bez filtera sva
+      const sajt = SAJTOVI.includes(req.query.sajt) ? req.query.sajt : null;
+      const { rows } = await baza.query(
+        `${upitOdeljenja('$1::text')} AND ($1::text IS NULL OR g.sajt IS NULL OR g.sajt = $1
+           OR EXISTS (SELECT 1 FROM testiranja t WHERE t.grupa_id = g.id AND t.sajt = $1)) ORDER BY g.godina DESC, g.naziv`, [sajt]);
       res.json({ odeljenja: rows });
     } catch (g) { dalje(g); }
   });
@@ -174,8 +182,8 @@ export function odeljenja({ baza, podesavanja }) {
       try {
         id = await baza.uTransakciji(async (q) => {
           const { rows: [g] } = await q(
-            'INSERT INTO grupe (nastavnik_id, naziv, kod, godina, smer) VALUES ($1, $2, $3, $4, $5) RETURNING id, kod',
-            [req.korisnik.id, naziv, kod, godina, tekst(b.smer, 100) || null]
+            'INSERT INTO grupe (nastavnik_id, naziv, kod, godina, smer, sajt) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, kod',   // 17.12.2026 – i sajt
+            [req.korisnik.id, naziv, kod, godina, tekst(b.smer, 100) || null, odrediSajt(req.headers.origin, b.sajt)]
           );
           await napraviBrojeve(q, g, koliko);
           return g.id;
@@ -219,7 +227,7 @@ export function odeljenja({ baza, podesavanja }) {
         await q('DELETE FROM korisnici WHERE dodeljen AND id IN (SELECT korisnik_id FROM clanstva WHERE grupa_id = $1)', [o.id]);
         await q('DELETE FROM grupe WHERE id = $1', [o.id]);
       });
-      res.json({ ok: true, obrisano: { ucenika: o.ucenika, testova: o.testova } });
+      res.json({ ok: true, obrisano: { ucenika: o.ucenika, testova: o.ukupno_testova } });   // 17.12.2026 – ranije o.testova (sada samo jednog sajta)
     } catch (g) { dalje(g); }
   });
 
