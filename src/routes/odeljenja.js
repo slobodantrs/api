@@ -228,6 +228,20 @@ export function odeljenja({ baza, podesavanja }) {
     } catch (g) { dalje(g); }
   });
 
+  // 17.12.2026 – izmena smera postojećeg odeljenja (nastavnik samo svoje; prazno = bez smera). Oznaka i godina se ne menjaju,
+  // jer su deo nadimaka učenika (VII3_2026_ucenik7).
+  admin.patch('/odeljenja/:id', async (req, res, dalje) => {
+    try {
+      const o = await ucitajOdeljenje(idIz(req), req);
+      if (!o) return nemaOdeljenja(res);
+      const b = req.body || {};
+      if (!('smer' in b) || (b.smer !== null && typeof b.smer !== 'string')) return lose(res, 400, 'los_smer', 'Pošalji smer kao tekst (prazno = bez smera).');
+      if (typeof b.smer === 'string' && b.smer.trim().length > 100) return lose(res, 400, 'los_smer', 'Smer može da ima najviše 100 znakova.');
+      await baza.query('UPDATE grupe SET smer = $2 WHERE id = $1', [o.id, tekst(b.smer, 100) || null]);
+      res.json({ odeljenje: await ucitajOdeljenje(o.id) });
+    } catch (g) { dalje(g); }
+  });
+
   // ukupan broj učenika posle dopune; brojevi se samo dodaju, nikad ne brišu
   admin.post('/odeljenja/:id/brojevi', async (req, res, dalje) => {
     try {

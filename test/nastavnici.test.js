@@ -153,6 +153,27 @@ test('nastavnik A ne vidi ništa od nastavnika B; admin vidi sve', async () => {
   assert.equal((await zahtev('get', '/v1/admin/pokusaji', adm.c)).body.ukupno, 3);
 });
 
+// 17.12.2026 – smer odeljenja: unos pri pravljenju i izmena; nastavnik menja samo svoje odeljenje
+test('smer odeljenja: unos, izmena i brisanje; tuđe odeljenje ne', async () => {
+  const smer = 'Elektrotehničar informacionih tehnologija';
+  const o = await zahtev('post', '/v1/admin/odeljenja', A.c, { naziv: 'S1', godina: 2026, ucenika: 2, smer });
+  assert.equal(o.status, 201);
+  assert.equal(o.body.odeljenje.smer, smer);
+  const id = a.odeljenje.id;
+  let r = await zahtev('patch', `/v1/admin/odeljenja/${id}`, A.c, { smer: '  Prirodno-matematički smer ' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.odeljenje.smer, 'Prirodno-matematički smer');
+  assert.equal(r.body.odeljenje.naziv, 'A7', 'oznaka se ne menja');
+  assert.equal((await zahtev('patch', `/v1/admin/odeljenja/${id}`, B.c, { smer: 'tuđe' })).status, 404);
+  assert.equal((await zahtev('patch', `/v1/admin/odeljenja/${id}`, ucenik.c, { smer: 'x' })).status, 403);
+  assert.equal((await zahtev('patch', `/v1/admin/odeljenja/${id}`, A.c, { smer: 'x'.repeat(101) })).status, 400);
+  assert.equal((await zahtev('patch', `/v1/admin/odeljenja/${id}`, A.c, {})).status, 400);
+  r = await zahtev('patch', `/v1/admin/odeljenja/${id}`, adm.c, { smer: '' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.odeljenje.smer, null);
+  assert.equal((await zahtev('delete', `/v1/admin/odeljenja/${o.body.odeljenje.id}`, A.c, { potvrda: 'S1_2026' })).status, 200);
+});
+
 test('ograničenja: odeljenja, učenici, otvorena testiranja, zauzeće baze', async () => {
   const C = await nastavnik('n_ogranicen', { ogranicenja: { odeljenja: 2, po_odeljenju: 10, ucenika: 15 } });
   const novo = (naziv, ucenika) => zahtev('post', '/v1/admin/odeljenja', C.c, { naziv, godina: 2026, ucenika });
