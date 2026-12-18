@@ -204,6 +204,30 @@ test('ograničenja: odeljenja, učenici, otvorena testiranja, zauzeće baze', as
   assert.equal(baz.stop, true);
 });
 
+// 18.12.2026 – ista oznaka odeljenja kod različitih nastavnika
+test('ista oznaka: drugi nastavnik dobija nastavak, isti nastavnik ne može dva puta', async () => {
+  const N = await nastavnik('n_oznaka_tv', {}, TV);
+  const napravi = (c, naziv) => zahtev('post', '/v1/admin/odeljenja', c, { naziv, godina: 2026, ucenika: 2 }, TV);
+  assert.equal((await napravi(adm.c, 'M49')).body.odeljenje.kod, 'M49_2026');
+  const r = await napravi(N.c, 'm49');
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual([r.body.odeljenje.naziv, r.body.odeljenje.kod], ['m49-N2', 'm49-N2_2026']);
+  const { rows } = await baza.query("SELECT nadimak FROM korisnici WHERE nadimak LIKE 'm49-N2%' ORDER BY nadimak");
+  assert.deepEqual(rows.map((x) => x.nadimak), ['m49-N2_2026_ucenik1', 'm49-N2_2026_ucenik2']);
+  for (const [c, naziv] of [[N.c, 'M49'], [N.c, 'm49-N2'], [adm.c, 'M49']]) {
+    const d = await napravi(c, naziv);
+    assert.equal(d.status, 409);
+    assert.match(d.body.poruka, /Već imaš odeljenje/);
+  }
+  // nastavnik vidi samo svoje; testiranje u njemu radi
+  const spisak = (await zahtev('get', '/v1/admin/odeljenja?sajt=tehnikavozila', N.c, undefined, TV)).body.odeljenja;
+  assert.deepEqual(spisak.map((o) => o.naziv), ['m49-N2']);
+  assert.equal((await zahtev('post', '/v1/admin/testiranja', N.c, { odeljenje_id: spisak[0].id, test: 'test_transmisija' }, TV)).status, 201);
+  // dva istovremena zahteva istog nastavnika prave jedno odeljenje
+  const dva = await Promise.all([napravi(N.c, 'S42'), napravi(N.c, 'S42')]);
+  assert.deepEqual(dva.map((x) => x.status).sort(), [201, 409]);
+});
+
 test('pauza, istek i novi kod: nastavnik odmah gubi pristup', async () => {
   const D = await nastavnik('n_pauza');
   const odeljenja = () => zahtev('get', '/v1/admin/odeljenja', D.c);

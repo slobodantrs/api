@@ -207,23 +207,34 @@ export function odeljenja({ baza, podesavanja }) {
       if (!godina) return lose(res, 400, 'losa_godina', 'Neispravna školska godina.');
       const koliko = ceoBroj(b.ucenika, 1, NAJVISE_UCENIKA);
       if (!koliko) return lose(res, 400, 'los_broj', `Broj učenika mora biti od 1 do ${NAJVISE_UCENIKA}.`);
-      const kod = `${naziv}_${godina}`;
+      const sajt = odrediSajt(req.headers.origin, b.sajt);
       const p = await prekoracenje(req, { novoOdeljenje: true, dodatnihUcenika: koliko, ukupnoUOdeljenju: koliko });   // 17.12.2026
       if (p) return preko(res, p);
-      let id;
-      try {
+      // 18.12.2026 – oznaka je jedinstvena po nastavniku i sajtu. Ako istu već ima drugi nastavnik (ili isti na drugom sajtu), novo odeljenje dobija
+      // nastavak: M49-N2, M49-N3 … Nastavak je deo naziva, pa je isti u panelu, na strani Prijava, u šifri i u nadimcima (M49-N2_2026_ucenik7).
+      // Ranije: kod je bio jedinstven u celoj bazi, pa je nastavnik dobijao „već postoji“ za odeljenje koje ne sme da vidi.
+      let id = null, moje = null;
+      for (let n = 1; n <= 50 && !id && !moje; n++) try {
+        const oznaka = n === 1 ? naziv : `${naziv}-N${n}`, kod = `${oznaka}_${godina}`;
         id = await baza.uTransakciji(async (q) => {
+          await q('SELECT id FROM korisnici WHERE id = $1 FOR UPDATE', [req.korisnik.id]);   // dvostruki klik ne pravi dva odeljenja
+          const { rows: svoja } = await q(
+            'SELECT naziv FROM grupe WHERE nastavnik_id = $1 AND godina = $2 AND (sajt = $3 OR sajt IS NULL)', [req.korisnik.id, godina, sajt]);
+          const ista = (x) => x.toLowerCase().replace(/-n\d+$/, '') === naziv.toLowerCase() || x.toLowerCase() === naziv.toLowerCase();
+          moje = svoja.map((x) => x.naziv).find(ista) || null;
+          if (moje) return null;
           const { rows: [g] } = await q(
             'INSERT INTO grupe (nastavnik_id, naziv, kod, godina, smer, sajt) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, kod',   // 17.12.2026 – i sajt
-            [req.korisnik.id, naziv, kod, godina, tekst(b.smer, 100) || null, odrediSajt(req.headers.origin, b.sajt)]
+            [req.korisnik.id, oznaka, kod, godina, tekst(b.smer, 100) || null, sajt]
           );
           await napraviBrojeve(q, g, koliko);
           return g.id;
         });
       } catch (g) {
-        if (g.code === '23505') return lose(res, 409, 'postoji', `Odeljenje ${kod} ili nalog sa takvim nadimkom već postoji.`);
-        throw g;
+        if (g.code !== '23505') throw g;   // zauzeta oznaka ili nadimak: probaj sledeći nastavak
       }
+      if (moje) return lose(res, 409, 'postoji', `Već imaš odeljenje ${moje} za školsku ${godina}/${godina + 1}. godinu. Vidi se u spisku odeljenja.`);
+      if (!id) return lose(res, 409, 'postoji', `Oznaka ${naziv} je zauzeta. Izaberi drugu.`);
       res.status(201).json({ odeljenje: await ucitajOdeljenje(id) });
     } catch (g) { dalje(g); }
   });
