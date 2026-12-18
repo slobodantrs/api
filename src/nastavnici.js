@@ -59,10 +59,12 @@ export async function upisiUDnevnik(baza, adminId, radnja, nadimak = null, opis 
 }
 
 export const IME_SAJTA = { svetprogramiranja: 'svetprogramiranja.com', tehnikavozila: 'tehnikavozila.com', simulacije: 'simulacije.svetprogramiranja.com' };
+// 18.12.2026 – kontakt po sajtu naloga; ranije svuda kontakt@svetprogramiranja.com
+export const kontakt = (sajt) => (sajt === 'tehnikavozila' ? 'kontakt@tehnikavozila.com' : 'kontakt@svetprogramiranja.com');
 
 // zašto nalog nastavnika trenutno ne sme da radi (null = sme); k: korisnik iz baze ili sesije, sajt: sajt zahteva
 export function zabranaNastavnika(k, sajt) {
-  if (k.stanje === 'pauziran') return ['nalog_pauziran', 'Nalog nastavnika je pauziran. Javi se adminu na kontakt@svetprogramiranja.com.'];
+  if (k.stanje === 'pauziran') return ['nalog_pauziran', `Nalog nastavnika je pauziran. Javi se adminu na ${kontakt(k.sajt_naloga)}.`];
   if (k.stanje !== 'aktivan') return ['nije_aktiviran', 'Nalog nastavnika još nije aktiviran. Otvori stranu Aktivacija i upiši kod za ulaz.'];
   // 17.12.2026 – i kada se brišu odeljenja (src/ciscenje.js)
   if (k.istekao) return ['nalog_istekao', 'Nalog nastavnika je istekao (kraj školske godine). Javi se adminu da ga produži: 30 dana posle isteka odeljenja i rezultati se automatski brišu.'];

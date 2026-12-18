@@ -113,6 +113,8 @@ test('prijava nastavnika samo na svom sajtu; nalog za drugi sajt sa nastavkom', 
   assert.equal((await zahtev('get', '/v1/admin/odeljenja?sajt=tehnikavozila', A.c, undefined, TV)).status, 403);
   assert.equal((await zahtev('post', '/v1/admin/nastavnici', adm.c, { nadimak: 'n_prvi', ime: 'X', eposta: 'x@skola.edu.rs', skola_id: skola }, TV)).body.greska, 'nadimak_zauzet');
   const tv = await nastavnik('n_prvi_tv', {}, TV);
+  // 18.12.2026 – poruke nastavniku sa tehnikavozila.com imaju adresu tog sajta
+  assert.match((await zahtev('delete', '/v1/nalog', tv.c, { lozinka: LOZINKA }, TV)).body.poruka, /kontakt@tehnikavozila\.com/);
   assert.equal((await zahtev('get', '/v1/admin/odeljenja', tv.c, undefined, TV)).body.odeljenja.length, 0);
   // admin svakog sajta vidi samo svoje nastavnike
   const spisak = async (sajt) => (await zahtev('get', `/v1/admin/nastavnici?sajt=${sajt}`, adm.c)).body.nastavnici.map((n) => n.nadimak);

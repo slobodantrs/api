@@ -12,7 +12,7 @@ import { traziPrijavu, samoLicniNalog } from '../zastita.js';
 import { KOLONE_STANJA, saOznakom } from '../sadrzaj.js';
 // 17.12.2026 – nalozi nastavnika: prijava samo na svom sajtu, aktivacija kodom za ulaz (POST /aktivacija)
 import { odrediSajt } from './rezultati.js';
-import { srediKod, zabranaNastavnika } from '../nastavnici.js';
+import { kontakt, srediKod, zabranaNastavnika } from '../nastavnici.js';
 
 const NASTAVNIK_LOZINKA = 10;   // najmanje znakova u lozinci nastavnika (plan, odeljak 6)
 
@@ -230,7 +230,7 @@ export function nalog({ baza, podesavanja }) {
         return lose(res, 401, 'pogresna_lozinka', 'Lozinka nije tačna.');
       }
       // 17.12.2026 – nalog nastavnika briše admin (bira šta biva sa odeljenjima i rezultatima)
-      if (k.uloga === 'nastavnik') return lose(res, 409, 'nastavnik', 'Nalog nastavnika briše admin. Piši na kontakt@svetprogramiranja.com.');
+      if (k.uloga === 'nastavnik') return lose(res, 409, 'nastavnik', `Nalog nastavnika briše admin. Piši na ${kontakt(req.korisnik.sajt_naloga)}.`);
       if (k.uloga === 'admin') {
         const { rows: [{ n }] } = await baza.query("SELECT count(*)::int AS n FROM korisnici WHERE uloga = 'admin'");
         if (n <= 1) return lose(res, 409, 'poslednji_admin', 'Ovo je jedini admin nalog i ne može se obrisati.');
